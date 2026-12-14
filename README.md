@@ -104,7 +104,7 @@ El bot responde a comandos prefijados con `.` y a la IA mencionando `@pixelbot`.
 | `.s` | Genera un sticker estático de la imagen o video adjunto/citado |
 | `.ss [-c] [inicio [fin]] [nombre]` | Genera un sticker animado (con sonido) de un video adjunto/citado o de un enlace de YouTube/TikTok. `-c`, `completo` o `entero` priorizan conservar la duración completa. Si el video repite el mismo tramo en bucle, codifica solo la intro + un ciclo (WhatsApp lo repite solo) y conserva el audio completo (bajo el límite de ~950 KB que reproduce WhatsApp). Si el bucle global no aparece pero el cuerpo del personaje repite su ciclo (aunque cambien la boca, el lip-sync o el texto), codifica solo ese sub-ciclo y mantiene el audio completo. Si no cabe entero con buena calidad, conserva el mayor tramo posible a calidad normal. `inicio`/`fin` en segundos o reloj (`1:59` = 119 s) recortan ese tramo (ej. `.ss 10` = del segundo 10 al final; `.ss 10 20` o `.ss 10-20` = del 10 al 20). También combina foto + audio o audio + foto |
 | `.fotoaudio` | Adjunta una foto y responde a un audio: crea un video con la foto y el audio |
-| `.write <texto>` | Crea un sticker con texto (acepta emojis; también responde a un mensaje) |
+| `.write [estilo] <texto>` | Crea un sticker Brat con texto en 6 estilos (`1`-`6` o nombres: blanco, verde, remix, tachado, sweat, colores animado; acepta emojis y también responde a un mensaje) |
 | `.img <descripción>` | Genera una imagen con IA (Pollinations.ai); agrega `sticker` para enviarla como sticker. También funciona pidiéndolo hablando a `@pixelbot` |
 
 ### Stickers guardados

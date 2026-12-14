@@ -46,7 +46,7 @@ export default {
       '',
       `🎞️ *${p}fotoaudio* - Responde a un audio adjuntando una foto: crea un video con la foto y el audio.`,
       '',
-      `✍️ *${p}write <texto>* - Crea un sticker con texto (acepta emojis; o responde a un mensaje).`,
+      `✍️ *${p}write [estilo] <texto>* - Crea un sticker Brat con texto en 6 estilos (1-6 o nombres; acepta emojis; o responde a un mensaje).`,
       '',
       `🎨 *${p}img <descripción>* - Genera una imagen con IA (Pollinations.ai). Agrega *sticker* para enviarla como sticker.`,
       '',

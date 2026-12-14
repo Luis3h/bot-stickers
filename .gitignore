@@ -29,6 +29,8 @@ env.txt
 /exports/
 qr.png
 *.webp
+# Previsualizaciones de los disenos de .write
+!assets/write-styles/*.webp
 
 # Cookies de yt-dlp (credenciales de sesión)
 *.cookies.txt

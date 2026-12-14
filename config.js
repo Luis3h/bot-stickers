@@ -103,6 +103,10 @@ export default {
     emojiFont: 'Segoe UI Emoji',
     emojiFontFile: path.join(windowsDir, 'Fonts', 'seguiemj.ttf'),
     maxChars: 300,
+    // .write: margen seguro del lienzo 512x512 y ajustes del sticker animado (estilo 6).
+    padding: 28,
+    animatedFps: 5,
+    animatedMaxSize: 500 * 1024,
   },
 
   tiktok: {
