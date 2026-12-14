@@ -1313,12 +1313,12 @@ Modificados: `utils/soundsticker.js`, `PLAN.md`.
 
 
 
-## Generaci�n de im�genes con IA (Pollinations.ai)
-- Nuevo comando .img <descripci�n> en commands/img.js.
-- Traducci�n/mejora del prompt al ingl�s con Gemini si est� disponible.
+## Generación de imágenes con IA (Pollinations.ai)
+- Nuevo comando .img <descripción> en commands/img.js.
+- Traducción/mejora del prompt al inglés con Gemini si está disponible.
 - Descarga binaria desde Pollinations.ai con timeout de 30s.
 - Soporte de sticker si se incluye 'sticker/stiker'.
-- Integraci�n NL: herramienta generar_imagen en commands/ia.js (buildTools + respondWithTools).
+- Integración NL: herramienta generar_imagen en commands/ia.js (buildTools + respondWithTools).
 - Documentado en commands/help.js.
 
 
@@ -1406,3 +1406,53 @@ Modificados: `utils/soundsticker.js`, `config.js`, `README.md`, `PLAN.md`.
 - Video de 14 s con intro de 2 s + clip de 4 s x3 -> se codifica a 6 s (intro + un ciclo).
 - Videos sin bucle (movimiento continuo), congelados o con ahorro menor al 15% -> no se recortan.
 - Video de 120 s con un clip de 3 s repetido 40 veces -> se codifica a 3 s en ~0.8 s de analisis.
+
+## 36. `.ss`: sub-ciclos, duración completa y marcas de reloj
+
+Fecha: 2026-12-11 (aproximada)
+
+La fecha es aproximada: se tomó de la tabla que este mismo cambio retiró del
+`README.md`, y `PLAN.md` no documenta estos tres cambios por separado, así que
+no se puede confirmar de forma independiente.
+
+### Problema
+
+Tres límites de `.ss` que no se podían resolver desde el comando: cuerpos que
+repiten su propio ciclo aunque el video no tenga un bucle global, videos largos
+donde el usuario quería forzar la duración completa aun a costa de la calidad, y
+marcas de tiempo escritas como reloj que se confundían con un rango de segundos.
+
+### Decisión
+
+- **Sub-ciclos.** Si el bucle global no aparece pero el cuerpo del personaje
+  repite su ciclo (aunque cambien la boca, el lip-sync o el texto), se codifica
+  solo ese sub-ciclo y el audio se conserva completo. La detección vive en
+  `utils/loopdetect.js` (sub-bucle que ignora boca y subtítulos) y se documenta
+  en `config.js` bajo `soundSticker`.
+- **Duración completa.** `-c`, `completo`, `completa`, `entero` o `entera`
+  activan `prioritizeDuration` y priorizan conservar la duración completa aunque
+  baje mucho la calidad. La palabra se quita del texto para que no termine siendo
+  el nombre del sticker (`utils/stickerargs.js`).
+- **La IA lo expone.** La herramienta `ss` de la IA acepta el parámetro `completo`
+  (y `priorizar_duracion`) y lo traduce a `-c` (`stickerToolArgs`), además de
+  `inicio` y `fin`.
+- **Marcas de reloj.** `clockSeconds()` (`utils/timewindow.js`) interpreta `m:ss`
+  (`1:59` = 119 s) y `h:mm:ss` (`1:02:03` = 3723 s) y devuelve `null` en los
+  inválidos (`1:75`). `expandClocks()` convierte esas marcas a segundos dentro de
+  frases naturales. En el comando, los dos puntos también sirven de separador de
+  rango (`.ss 10:20` = del 10 al 20).
+
+### Archivos
+
+- Sub-ciclos: `utils/loopdetect.js`, `config.js`, `commands/ss.js`.
+- Duración completa: `utils/stickerargs.js`, `commands/ia.js`.
+- Marcas de reloj: `utils/timewindow.js`, `utils/stickerargs.js`.
+
+### Verificación
+
+- `test/stickerargs.test.mjs`: `completo`/`entero` activan el modo sin volverse
+  nombre; `stickerToolArgs({ inicio: 15, fin: '1:59', completo: true })` termina
+  en `15 119 -c`.
+- `test/timewindow.test.mjs`: `clockSeconds('1:59')` -> 119, `('10:20')` -> 620,
+  `('1:02:03')` -> 3723, `('1:75')` -> null.
+- `test/aitools.test.mjs`: la herramienta `ss` expone `completo` en su esquema.

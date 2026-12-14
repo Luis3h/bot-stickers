@@ -36,36 +36,11 @@ Bot personal de stickers para WhatsApp. Un bot flexible y potente que procesa co
 
 El bot está diseñado para ser personalizable mediante `config.js` y puede operar en modo dueño (`owner`), todos los usuarios (`all`) o listas permitidas (`list`).
 
+Hice este bot porque lo necesitaba. Las ideas y las pruebas son mías, y me apoyé en la IA como una herramienta más en mi flujo de trabajo.
+
 ## 🔄 Fases y Cambios Recientes
 
-El proyecto ha evolucionado a través de numerosas fases documentadas en `PLAN.md`. A continuación un resumen de los cambios más significativos (versión 3.5.0):
-
-| Fase | Descripción | Fecha |
-|------|-------------|-------|
-| Fase 1 | Base y conexión (QR, sesión, reconexión automática) | 2026-12-05 |
-| Fase 2 | Motor de comandos y `.s` (generación de stickers) | 2026-12-05 |
-| Fase 3 | `.write` (texto sobre imágenes) | 2026-12-05 |
-| Fase 4 | Guardados (`.save`, `.get`, `.list`, `.del`) | 2026-12-05 |
-| Fase 5 | `.tiktok` (descarga de videos y stickers) | 2026-12-05 |
-| Fase 5.5 | `.ss` (Sound Sticker - stickers animados con audio) | 2026-12-07 |
-| Fase 6 | `.fotoaudio` (foto + audio → MP4) | 2026-12-07 |
-| Fase 8 | Moderación por IA y bienvenida | 2026-12-07 |
-| Fase 7 | Pulido (errores en español, casos límite, limpieza) | 2026-12-08 |
-| Fase 24 | SQLite, búsqueda web, utilidades, stats, seguridad, panel y watchdog | 2026-12-09 |
-| Fase 25 | Guardarraíl anti-emoji repetido y panel interactivo en tiempo real | 2026-12-09 |
-| Fase 26 | Vibe automática tipo Meta IA (adaptación al chat) | 2026-12-09 |
-| Fase 27 | Reset de memoria de la IA a fábrica | 2026-12-09 |
-| Fase 28 | Se quita la inyección de vibe y los saludos canned | 2026-12-09 |
-| Fase 29 | Modo camaleón total + anti-repetición | 2026-12-10 |
-| Fase 30 | El bot responde solo por mención + reacciones corruptas | 2026-12-10 |
-| Fase 31 | También responde al citar un mensaje del bot | 2026-12-10 |
-| Fase 32 | Segunda personalidad: modo malvado con `.onEvil` / `.offEvil` | 2026-12-10 |
-| Fase 33 | `.ss` vuelve a bajar de peso en videos largos y pesados | 2026-12-10 |
-| Imágenes IA | Nuevo `.img` con Pollinations.ai y modo sticker | 2026-12-11 |
-| Fase 34 | `"animao <link>"` manda el sticker en vez de responder `ss <link>` | 2026-12-11 |
-| Fase 35 | `.ss` optimiza videos que repiten el mismo tramo en bucle | 2026-12-11 |
-
-Para el historial completo de todos los cambios, ver `PLAN.md`, que documenta 35 fases y correcciones desde el inicio del proyecto.
+El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (35 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
 
 **Algunos hitos recientes:**
 
