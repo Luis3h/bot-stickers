@@ -4,7 +4,7 @@ Bot personal de stickers para WhatsApp. Un bot flexible y potente que procesa co
 
 ## 📦 Version
 
-**1.0.0** - Ver `package.json` para detalles de dependencias.
+**3.5.0** - Ver `package.json` para detalles de dependencias.
 
 > **Nota:** El registro detallado de cambios se encuentra en `PLAN.md`, que documenta todas las fases y correcciones implementadas desde el inicio del proyecto.
 
@@ -38,7 +38,7 @@ El bot está diseñado para ser personalizable mediante `config.js` y puede oper
 
 ## 🔄 Fases y Cambios Recientes
 
-El proyecto ha evolucionado a través de numerosas fases documentadas en `PLAN.md`. A continuación un resumen de los cambios más significativos (versión 1.0.0):
+El proyecto ha evolucionado a través de numerosas fases documentadas en `PLAN.md`. A continuación un resumen de los cambios más significativos (versión 3.5.0):
 
 | Fase | Descripción | Fecha |
 |------|-------------|-------|
