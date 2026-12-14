@@ -101,7 +101,8 @@ async function groupPhoto(sock, jid) {
     const url = await sock.profilePictureUrl(jid, 'image', 5000)
     if (!url) return null
 
-    const response = await fetch(url)
+    // Sin timeout, una foto que no responde dejaba la bienvenida colgada.
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
     if (!response.ok) return null
 
     return Buffer.from(await response.arrayBuffer())

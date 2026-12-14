@@ -12,4 +12,8 @@ if (typeof process.loadEnvFile === 'function') {
     process.loadEnvFile(path.join(root, '.env'))
   } catch {
   }
+} else {
+  console.warn(
+    '[WARN] process.loadEnvFile no esta disponible (requiere Node >= 20.12): .env no se cargo.',
+  )
 }

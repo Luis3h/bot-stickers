@@ -12,7 +12,8 @@ export function removeTempDir(dir) {
       const timer = setTimeout(() => {
         try {
           fs.rmSync(dir, { recursive: true, force: true })
-        } catch {
+        } catch (retryError) {
+          console.log(`[WARN] No pude borrar el temporal ${dir} en el reintento: ${retryError.message}`)
         }
       }, 1500)
       if (typeof timer.unref === 'function') timer.unref()
@@ -34,6 +35,23 @@ export function cleanTemp() {
   }
 }
 
+// La carpeta puede ser vieja mientras un archivo interno sigue escribiendose
+// (una descarga o un render largo): se cuenta la fecha mas reciente del arbol.
+function newestMtimeMs(target) {
+  const stat = fs.lstatSync(target)
+  if (!stat.isDirectory()) return stat.mtimeMs
+
+  let newest = stat.mtimeMs
+  for (const entry of fs.readdirSync(target)) {
+    try {
+      newest = Math.max(newest, newestMtimeMs(path.join(target, entry)))
+    } catch {
+      // Una entrada que desaparece a mitad del recorrido no invalida el resto.
+    }
+  }
+  return newest
+}
+
 export function cleanExpiredTemp(maxAgeMs = 15 * 60 * 1000) {
   try {
     if (!fs.existsSync(config.paths.temp)) return
@@ -42,8 +60,7 @@ export function cleanExpiredTemp(maxAgeMs = 15 * 60 * 1000) {
     for (const entry of fs.readdirSync(config.paths.temp)) {
       const target = path.join(config.paths.temp, entry)
       try {
-        const stat = fs.statSync(target)
-        if (stat.mtimeMs <= cutoff) removeTempDir(target)
+        if (newestMtimeMs(target) <= cutoff) removeTempDir(target)
       } catch {
       }
     }

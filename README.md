@@ -8,16 +8,6 @@ Bot personal de WhatsApp para crear stickers, descargar videos y música, y juga
 
 > **Nota:** El registro detallado de cambios se encuentra en `PLAN.md`, que documenta todas las fases y correcciones implementadas desde el inicio del proyecto.
 
-## 📋 Tabla de Contenidos
-
-1. [Descripción General](#-descripción-general)
-2. [Fases y Cambios Recientes](#-fases-y-cambios-recientes)
-3. [Instalación](#instalación)
-4. [Configuración](#configuración)
-5. [Comandos Disponibles](#comandos-disponibles)
-6. [Arquitectura](#arquitectura)
-7. [Licencia](#licencia)
-
 ## 📖 Descripción General
 
 `bot-stickers` es un bot para WhatsApp creado con Node.js y el framework [Baileys](https://github.com/WhiskeySockets/baileys). El bot procesa comandos prefijados con `.` (p.ej. `.s`, `.tts`, `.tiktok`) y ofrece funcionalidades que van desde la generación básica de stickers hasta características avanzadas como:
@@ -72,8 +62,9 @@ npm start
 
 > **Requisitos previos:**
 > - Node.js >= 20.12.0
-> - FFmpeg instalado y disponible en el PATH (en Windows: `C:\ffmpeg\bin`)
-> - yt-dlp descargado en `C:\yt-dlp`
+> - FFmpeg y ffprobe instalados y disponibles en el PATH (en Windows: `C:\ffmpeg\bin`)
+> - yt-dlp disponible en el PATH (si lo tienes en `C:\yt-dlp`, agrega esa carpeta al PATH)
+> - Opcional: Python 3 con `edge-tts` para `.tts` (`pip install edge-tts`). Sin esto solo funciona el respaldo de Gemini si configuras `GEMINI_API_KEY`
 > - Cuenta de WhatsApp para vincular mediante QR
 
 ## ⚙️ Configuración

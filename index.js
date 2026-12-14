@@ -57,6 +57,30 @@ if (config.database?.backupOnStart !== false) {
 
 let reconnectTimer = null
 let currentSock = null
+let reconnectAttempt = 0
+
+const RECONNECT_BASE_MS = 3000
+const RECONNECT_MAX_MS = 60000
+
+// Espera creciente entre reconexiones: 3s, 6s, 12s... hasta 60s. Se reinicia
+// cuando la conexion vuelve a abrir.
+function nextReconnectDelay() {
+  const delay = Math.min(RECONNECT_BASE_MS * 2 ** reconnectAttempt, RECONNECT_MAX_MS)
+  reconnectAttempt += 1
+  return delay
+}
+
+function scheduleReconnect(delayMs = RECONNECT_BASE_MS) {
+  if (reconnectTimer) return
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
+    start().catch((error) => {
+      console.log('[ERROR] No pude reconectar:', error.message)
+      scheduleReconnect(nextReconnectDelay())
+    })
+  }, Math.max(RECONNECT_BASE_MS, Number(delayMs) || RECONNECT_BASE_MS))
+}
 
 async function showQr(qr) {
   console.log('')
@@ -77,6 +101,91 @@ async function showQr(qr) {
   }
 
   console.log('')
+}
+
+// Procesa un mensaje de messages.upsert. Vive fuera de start() para poder
+// capturar sus errores uno por uno sin tumbar el resto del lote.
+async function processIncomingMessage(sock, message) {
+  const jid = message.key?.remoteJid
+  if (!jid) return
+  rememberMessage(message)
+  rememberMediaMessage(message)
+  if (!canRespond(message)) return
+
+  if (!message.key?.fromMe) {
+    recordActivity()
+    recordMessage(jid, message.key?.participant || jid, message.pushName || '')
+  }
+
+  // .mp3 sin archivo dejo una espera de 45 s: el siguiente media de ese
+  // usuario se procesa directo, sin pasar por comandos ni IA.
+  const pending = message.key?.fromMe ? null : takePendingMp3(message)
+  if (pending && isMp3MediaMessage(message.message)) {
+    const args = pending.fileName ? ` ${pending.fileName}` : ''
+    handleMessage(sock, message, `${config.prefix}mp3${args}`).catch((error) => {
+      console.log('[ERROR] Al procesar el .mp3 pendiente:', error.message)
+    })
+    return
+  }
+
+  // Voto de encuesta nativa: se descifra y se guarda; no es texto de chat.
+  // Un voto que no se puede leer no debe frenar los demas mensajes del lote.
+  let pollUpdate = false
+  try {
+    pollUpdate = await handlePollUpdateMessage(sock, message)
+  } catch (error) {
+    console.log(`[WARN] No pude procesar el voto de la encuesta: ${error.message}`)
+  }
+  if (pollUpdate) return
+
+  const kind = describeMessage(message.message)
+
+  if (kind === 'otro' || kind === 'sin contenido') return
+
+  const text = extractText(message.message)
+
+  // Aprender estilo automaticamente de los mensajes del chat (sin guardar contenido sensible en DB).
+  if (text && !message.key?.fromMe) {
+    try {
+      learnFromText(text, { name: message.pushName || '' })
+    } catch (error) {
+      console.log(`[WARN] No pude aprender el estilo: ${error.message}`)
+    }
+  }
+
+  let afk = { cleared: false, notified: false }
+  if (!message.key?.fromMe) {
+    try {
+      afk = (await handleAfk(sock, message, text)) || afk
+    } catch (error) {
+      console.log(`[WARN] No pude procesar AFK: ${error.message}`)
+    }
+  }
+
+  // Si acaba de volver de AFK, no dispares IA/comandos extra por ese mismo mensaje.
+  const isCommandLike = /^\s*[./!]/.test(String(text || ''))
+  if (afk.cleared && !isCommandLike) return
+
+  // Pedido en lenguaje natural sin archivo citado/adjunto: abre la
+  // espera de media ejecutando .mp3, que se encarga de armarla.
+  if (
+    !pending &&
+    !message.key?.fromMe &&
+    kind === 'texto' &&
+    !isCommandLike &&
+    !getQuotedMessage(message.message) &&
+    hasExtractAudioIntent(text) &&
+    detectAiTrigger(sock, message, text)
+  ) {
+    handleMessage(sock, message, `${config.prefix}mp3`).catch((error) => {
+      console.log('[ERROR] Al preparar el .mp3 pendiente:', error.message)
+    })
+    return
+  }
+
+  handleMessage(sock, message, text).catch((error) => {
+    console.log('[ERROR] Al procesar un mensaje:', error.message)
+  })
 }
 
 async function start() {
@@ -100,45 +209,52 @@ async function start() {
 
   sock.ev.process(async (events) => {
     if (events['connection.update']) {
-      const { connection, lastDisconnect, qr } = events['connection.update']
+      try {
+        const { connection, lastDisconnect, qr } = events['connection.update']
 
-      if (qr) await showQr(qr)
+        if (qr) await showQr(qr)
 
-      if (connection === 'open') {
-        setConnection(true)
-        console.log(`[OK] Conectado como ${sock.user?.name || sock.user?.id || 'WhatsApp'}`)
-        if (fs.existsSync(qrFile)) fs.rmSync(qrFile, { force: true })
+        if (connection === 'open') {
+          setConnection(true)
+          reconnectAttempt = 0
+          console.log(`[OK] Conectado como ${sock.user?.name || sock.user?.id || 'WhatsApp'}`)
+          if (fs.existsSync(qrFile)) fs.rmSync(qrFile, { force: true })
 
-        logBotAdminStatus(sock).catch((error) => {
-          console.log('[WARN] No pude revisar si soy admin:', error.message)
-        })
-      }
-
-      if (connection === 'close') {
-        currentSock = null
-        setConnection(false)
-        const statusCode = lastDisconnect?.error?.output?.statusCode
-
-        if (statusCode === DisconnectReason.loggedOut) {
-          console.log('[!] La sesion se cerro (logged out).')
-          console.log('Borra la carpeta auth/ y ejecuta npm start para vincular de nuevo.')
-          process.exit(0)
+          logBotAdminStatus(sock).catch((error) => {
+            console.log('[WARN] No pude revisar si soy admin:', error.message)
+          })
         }
 
-        console.log(`[!] Conexion cerrada (codigo ${statusCode ?? 'desconocido'}). Reconectando en 3 s...`)
-        if (!reconnectTimer) {
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null
-            start().catch((error) => {
-              console.log('[ERROR] No pude reconectar:', error.message)
-            })
-          }, 3000)
+        // Un socket viejo que se cierra tarde no debe tumbar la conexion nueva
+        // ni programar otra reconexion encima de la que ya existe.
+        if (connection === 'close' && sock === currentSock) {
+          currentSock = null
+          setConnection(false)
+          const statusCode = lastDisconnect?.error?.output?.statusCode
+
+          if (statusCode === DisconnectReason.loggedOut) {
+            console.log('[!] La sesion se cerro (logged out).')
+            console.log('Borra la carpeta auth/ y ejecuta npm start para vincular de nuevo.')
+            process.exit(0)
+          }
+
+          const delay = nextReconnectDelay()
+          console.log(
+            `[!] Conexion cerrada (codigo ${statusCode ?? 'desconocido'}). Reconectando en ${Math.round(delay / 1000)} s...`,
+          )
+          scheduleReconnect(delay)
         }
+      } catch (error) {
+        console.log(`[ERROR] Fallo el evento de conexion: ${error.message}`)
       }
     }
 
     if (events['creds.update']) {
-      await saveCreds()
+      try {
+        await saveCreds()
+      } catch (error) {
+        console.log(`[WARN] No pude guardar las credenciales: ${error.message}`)
+      }
     }
 
     if (events['group-participants.update']) {
@@ -148,91 +264,36 @@ async function start() {
     }
 
     if (events['message_reaction']) {
-      handleReactionEvent(events['message_reaction'])
+      try {
+        handleReactionEvent(events['message_reaction'])
+      } catch (error) {
+        console.log(`[WARN] No pude procesar la reaccion: ${error.message}`)
+      }
     }
 
     if (events['messages.update']) {
-      handlePollUpdateEvent(events['messages.update'])
+      try {
+        handlePollUpdateEvent(events['messages.update'])
+      } catch (error) {
+        console.log(`[WARN] No pude procesar la actualizacion de encuesta: ${error.message}`)
+      }
     }
 
     if (events['messages.upsert']) {
-      const { messages, type } = events['messages.upsert']
-      if (type !== 'notify' || !Array.isArray(messages)) return
+      try {
+        const { messages, type } = events['messages.upsert']
 
-      for (const message of messages) {
-        const jid = message.key?.remoteJid
-        if (!jid) continue
-        rememberMessage(message)
-        rememberMediaMessage(message)
-        if (!canRespond(message)) continue
-
-        if (!message.key?.fromMe) {
-          recordActivity()
-          recordMessage(jid, message.key?.participant || jid, message.pushName || '')
-        }
-
-        // .mp3 sin archivo dejo una espera de 45 s: el siguiente media de ese
-        // usuario se procesa directo, sin pasar por comandos ni IA.
-        const pending = message.key?.fromMe ? null : takePendingMp3(message)
-        if (pending && isMp3MediaMessage(message.message)) {
-          const args = pending.fileName ? ` ${pending.fileName}` : ''
-          handleMessage(sock, message, `${config.prefix}mp3${args}`).catch((error) => {
-            console.log('[ERROR] Al procesar el .mp3 pendiente:', error.message)
-          })
-          continue
-        }
-
-        // Voto de encuesta nativa: se descifra y se guarda; no es texto de chat.
-        if (await handlePollUpdateMessage(sock, message)) continue
-
-        const kind = describeMessage(message.message)
-
-        if (kind === 'otro' || kind === 'sin contenido') continue
-
-        const text = extractText(message.message)
-
-        // Aprender estilo automaticamente de los mensajes del chat (sin guardar contenido sensible en DB).
-        if (text && !message.key?.fromMe) {
-          try {
-            learnFromText(text, { name: message.pushName || '' })
-          } catch (error) {
-            console.log(`[WARN] No pude aprender el estilo: ${error.message}`)
+        if (type === 'notify' && Array.isArray(messages)) {
+          for (const message of messages) {
+            try {
+              await processIncomingMessage(sock, message)
+            } catch (error) {
+              console.log(`[ERROR] No pude procesar un mensaje entrante: ${error.message}`)
+            }
           }
         }
-
-        let afk = { cleared: false, notified: false }
-        if (!message.key?.fromMe) {
-          try {
-            afk = await handleAfk(sock, message, text) || afk
-          } catch (error) {
-            console.log(`[WARN] No pude procesar AFK: ${error.message}`)
-          }
-        }
-
-        // Si acaba de volver de AFK, no dispares IA/comandos extra por ese mismo mensaje.
-        const isCommandLike = /^\s*[./!]/.test(String(text || ''))
-        if (afk.cleared && !isCommandLike) continue
-
-        // Pedido en lenguaje natural sin archivo citado/adjunto: abre la
-        // espera de media ejecutando .mp3, que se encarga de armarla.
-        if (
-          !pending &&
-          !message.key?.fromMe &&
-          kind === 'texto' &&
-          !isCommandLike &&
-          !getQuotedMessage(message.message) &&
-          hasExtractAudioIntent(text) &&
-          detectAiTrigger(sock, message, text)
-        ) {
-          handleMessage(sock, message, `${config.prefix}mp3`).catch((error) => {
-            console.log('[ERROR] Al preparar el .mp3 pendiente:', error.message)
-          })
-          continue
-        }
-
-        handleMessage(sock, message, text).catch((error) => {
-          console.log('[ERROR] Al procesar un mensaje:', error.message)
-        })
+      } catch (error) {
+        console.log(`[ERROR] Fallo el lote de mensajes: ${error.message}`)
       }
     }
   })
