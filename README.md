@@ -49,13 +49,12 @@ El proyecto ha evolucionado a través de numerosas fases documentadas en `PLAN.m
 | Fase 5 | `.tiktok` (descarga de videos y stickers) | 2026-12-05 |
 | Fase 5.5 | `.ss` (Sound Sticker - stickers animados con audio) | 2026-12-07 |
 | Fase 6 | `.fotoaudio` (foto + audio → MP4) | 2026-12-07 |
-| Fase 7 | Pulido (errores en español, casos límite, limpieza) | 2026-12-08 |
 | Fase 8 | Moderación por IA y bienvenida | 2026-12-07 |
-| ... | ... | ... |
+| Fase 7 | Pulido (errores en español, casos límite, limpieza) | 2026-12-08 |
 | Fase 24 | SQLite, búsqueda web, utilidades, stats, seguridad, panel y watchdog | 2026-12-09 |
-| Fase 25 | `.ss` detecta bucles de video y conserva el audio completo | 2026-12-11 |
-| Fase 26 | `.ss` detecta sub-ciclos repetidos del cuerpo aunque cambien boca/texto | 2026-12-11 |
-| Fase 27 | `.ss` entiende `completo`/`entero`, marcas `m:ss` y la IA expone `completo` | 2026-12-11 |
+| Fase 25 | Guardarraíl anti-emoji repetido y panel interactivo en tiempo real | 2026-12-09 |
+| Fase 26 | Vibe automática tipo Meta IA (adaptación al chat) | 2026-12-09 |
+| Fase 27 | Reset de memoria de la IA a fábrica | 2026-12-09 |
 | Fase 28 | Se quita la inyección de vibe y los saludos canned | 2026-12-09 |
 | Fase 29 | Modo camaleón total + anti-repetición | 2026-12-10 |
 | Fase 30 | El bot responde solo por mención + reacciones corruptas | 2026-12-10 |
@@ -241,7 +240,3 @@ bot-stickers/
 Propietaria - Todos los derechos reservados. Consulta el archivo LICENSE para más detalles.
 
 Los paquetes dependencias tienen sus propias licencias (principalmente MIT y Apache-2.0).
-
----
-
-*Generado automáticamente based on the project structure and PLAN.md change log.*
