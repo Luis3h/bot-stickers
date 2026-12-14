@@ -238,7 +238,7 @@ bot-stickers/
 
 ## 📄 Licencia
 
-MIT - Ver `package.json` para detalles.
+Propietaria - Todos los derechos reservados. Consulta el archivo LICENSE para más detalles.
 
 Los paquetes dependencias tienen sus propias licencias (principalmente MIT y Apache-2.0).
 
