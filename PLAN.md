@@ -1506,6 +1506,10 @@ usuario ya podía adjuntar o citar.
   dibujan aparte, con anillo y centro estándar, para que el escáner los
   reconozca en todos los estilos.
 
+> Nota: la Fase 38 reemplazó estas tarjetas por el esquema full-bleed, subió la
+> corrección de errores a `Q`, cambió la salida a 900x900, redujo la quiet zone a
+> 2.5 módulos y el área máxima del logo al 20%.
+
 ## 38. `.qr` full-bleed, seguro para escaneo y con nueve estilos nuevos
 
 Fecha: 2026-12-14

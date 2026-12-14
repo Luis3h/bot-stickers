@@ -4,7 +4,7 @@ Bot personal de WhatsApp para crear stickers, descargar videos y música, y juga
 
 ## 📦 Version
 
-**3.5.0** - Ver `package.json` para detalles de dependencias.
+**3.6.0** - Ver `package.json` para detalles de dependencias.
 
 > **Nota:** El registro detallado de cambios se encuentra en `PLAN.md`, que documenta todas las fases y correcciones implementadas desde el inicio del proyecto.
 
@@ -30,12 +30,12 @@ Hice este bot porque lo necesitaba. Las ideas y las pruebas son mías, y me apoy
 
 ## 🔄 Fases y Cambios Recientes
 
-El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (37 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
+El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (38 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
 
 **Algunos hitos recientes:**
 
 - **Fase 38 (2026-12-14):** `.qr` estrena clásico con marco azul noche (`#243442` sobre `#EBF0F5`) y nueve estilos nuevos (`hexagono`, `visor`, `cyber`, `oro`, `punteado`, `mancha`, `sombra`, `tech`, `bicolor`) con corrección Q y matriz de al menos el 55% del área visible; los 13 estilos anteriores (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`) migran al mismo esquema full-bleed
-- **Fase 37 (2026-12-14):** `.qr` con QR clásico por defecto y tarjetas SVG de 900x900 para los diseños modernos (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`), logo central, paletas por red social y salida sticker
+- **Fase 37 (2026-12-14):** `.qr` con QR clásico por defecto y tarjetas SVG de 900x900 para los diseños modernos (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`), logo central, paletas por red social y salida sticker *(esquema reemplazado por el full-bleed de la Fase 38)*
 - **Fase 35 (2026-12-11):** `.ss` detecta videos que repiten el mismo tramo y codifica solo la intro + un ciclo conservando todo el audio
 - **Fase 34 (2026-12-11):** "animao \<link\>" manda el sticker en vez de responder `ss <link>`
 - **Imágenes IA (2026-12-11):** nuevo `.img` con Pollinations.ai, también como sticker
@@ -167,7 +167,7 @@ El bot responde a comandos prefijados con `.` y a la IA mencionando `@pixelbot`.
 
 La IA puede reenviar mensajes, votar en encuestas y, cuando el creador la menciona directamente, usar herramientas de PC (`pc_listar`, `pc_leer`, `pc_buscar`, `pc_editar`, `pc_escribir`) limitadas al proyecto `bot-stickers`.
 
-Ver `PLAN.md` para el historial completo de cambios (35 fases documentadas).
+Ver `PLAN.md` para el historial completo de cambios (38 fases documentadas).
 
 ## 🏗️ Arquitectura
 
