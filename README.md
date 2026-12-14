@@ -30,10 +30,12 @@ Hice este bot porque lo necesitaba. Las ideas y las pruebas son mías, y me apoy
 
 ## 🔄 Fases y Cambios Recientes
 
-El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (35 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
+El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (37 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
 
 **Algunos hitos recientes:**
 
+- **Fase 38 (2026-12-14):** `.qr` estrena clásico con marco azul noche (`#243442` sobre `#EBF0F5`) y nueve estilos nuevos (`hexagono`, `visor`, `cyber`, `oro`, `punteado`, `mancha`, `sombra`, `tech`, `bicolor`) con corrección Q y matriz de al menos el 55% del área visible; los 13 estilos anteriores (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`) migran al mismo esquema full-bleed
+- **Fase 37 (2026-12-14):** `.qr` con QR clásico por defecto y tarjetas SVG de 900x900 para los diseños modernos (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`), logo central, paletas por red social y salida sticker
 - **Fase 35 (2026-12-11):** `.ss` detecta videos que repiten el mismo tramo y codifica solo la intro + un ciclo conservando todo el audio
 - **Fase 34 (2026-12-11):** "animao \<link\>" manda el sticker en vez de responder `ss <link>`
 - **Imágenes IA (2026-12-11):** nuevo `.img` con Pollinations.ai, también como sticker
@@ -147,7 +149,7 @@ El bot responde a comandos prefijados con `.` y a la IA mencionando `@pixelbot`.
 | `.cerrarpoll [id]` | Cierra la última encuesta abierta del chat (o la indicada) y publica los resultados |
 | `.clima [ciudad]` | Clima actual con Open-Meteo (ciudad por defecto: Bogotá) |
 | `.traducir <idioma> <texto>` | Traduce a es/en/pt/fr/it; también responde a un mensaje |
-| `.qr <texto>` | Genera un código QR |
+| `.qr [estilo] [sticker] [--titulo "TEXTO"] <texto>` | Sin estilo genera el QR clásico con marco azul noche y módulos conectados. Estilos: `ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`, `hexagono`, `visor`, `cyber`, `oro`, `punteado`, `mancha`, `sombra`, `tech`, `bicolor` (con o sin `--`); adjunta o cita una imagen para usarla de logo (o de fondo con `foto`) |
 | `.afk [motivo]` | Te marca AFK y avisa si te mencionan; `.afk off` lo quita |
 | `.ship @uno @dos` | Compatibilidad random entre dos personas (cotorreo) |
 | `.ruleta [reto]` | Elige a alguien del grupo al azar con un reto |

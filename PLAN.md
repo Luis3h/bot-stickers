@@ -1456,3 +1456,88 @@ marcas de tiempo escritas como reloj que se confundían con un rango de segundos
 - `test/timewindow.test.mjs`: `clockSeconds('1:59')` -> 119, `('10:20')` -> 620,
   `('1:02:03')` -> 3723, `('1:75')` -> null.
 - `test/aitools.test.mjs`: la herramienta `ss` expone `completo` en su esquema.
+
+## 37. `.qr` con diseños modernos, logo y sticker
+
+Fecha: 2026-12-14
+
+### Problema
+
+`.qr` generaba un PNG plano con corrección de errores `M`, sin estilos, sin
+logo y sin forma de pedir un sticker. Además no aprovechaba las imágenes que el
+usuario ya podía adjuntar o citar.
+
+### Decisión
+
+- **SVG puro + sharp.** `utils/qr-styler.js` obtiene la matriz con
+  `QRCode.create(texto, { errorCorrectionLevel: 'H' })`, arma el SVG a mano y lo
+  rasteriza a PNG de 800x800 con `sharp`. No se instala `canvas` ni ningún
+  binario nativo nuevo.
+- **Estilos.** `--ig`/`--insta` (degradado de Instagram, módulos y finder
+  patterns redondeados), `--liquid` (módulos unidos a sus vecinos con gotas
+  continuas y degradado cálido), `--degradado` (puntos circulares con degradado
+  naranja a azul), `--circular` (contorno circular, puntos decorativos fuera de
+  la matriz y degradado radial) y `--foto` (imagen de fondo con módulos en puntos
+  blancos y negros contrastados). Sin flag se usa el diseño limpio por defecto.
+- **Flags en cualquier posición.** `parseQrArgs()` separa los flags del texto,
+  acepta `--sticker` o la palabra `sticker` al principio/final y detecta URLs de
+  Instagram, YouTube, TikTok y Spotify para aplicar su paleta cuando no se pidió
+  un estilo explícito.
+- **Logo central.** Si hay una imagen adjunta/citada (salvo en `--foto`), se
+  recorta en círculo o cuadrado redondeado con `sharp` y se superpone al centro
+  con fondo blanco. El área total nunca pasa del 22% del QR.
+- **Foto de fondo.** `--foto` usa la imagen adjunta/citada; si no hay, intenta la
+  foto de perfil de WhatsApp del remitente y, si tampoco existe, cae al diseño
+  normal.
+- **Sticker.** Con `--sticker` (o la palabra `sticker`) el PNG se convierte a
+  WebP con `createStickerMedia()` antes de enviarse.
+
+### Archivos
+
+- Nuevos: `utils/qr-styler.js`, `test/qr-styler.test.mjs`.
+- Modificados: `commands/qr.js`, `commands/help.js`, `README.md`, `PLAN.md`.
+
+### Verificación
+
+- `npm test` -> 211 tests pasan (12 nuevos de QR: parseo de flags, plataformas,
+  paletas, matriz, SVG por estilo, área del logo y render PNG 800x800 con logo y
+  foto de fondo).
+- La matriz conserva la quiet zone de 4 módulos y los tres finder patterns se
+  dibujan aparte, con anillo y centro estándar, para que el escáner los
+  reconozca en todos los estilos.
+
+## 38. `.qr` full-bleed, seguro para escaneo y con nueve estilos nuevos
+
+Fecha: 2026-12-14
+
+### Problema
+
+Los estilos de `.qr` vivían dentro de tarjetas pequeñas: la matriz perdía área
+visible y las decoraciones competían con los módulos. Además el diseño clásico
+era plano y la corrección `H` limitaba la capacidad.
+
+### Decisión
+
+- **Clásico renovado.** Lienzo blanco, fondo interno `#EBF0F5`, marco exterior
+  `#243442` con `rx="8"` y módulos conectados con uniones redondas del mismo
+  azul noche.
+- **Escaneabilidad.** Corrección `Q`, matriz centrada al 76% lineal del lienzo
+  (~58% del área) y panel claro que aísla el QR de las decoraciones.
+- **Nueve estilos.** `hexagono`, `visor`, `cyber`, `oro`, `punteado`, `mancha`,
+  `sombra`, `tech` y `bicolor`, con composiciones SVG propias.
+- **Ojos protegidos.** Las máscaras de margen y `finderSafeClip` (evenodd)
+  impiden que las líneas láser o decorativas toquen los tres patrones de
+  búsqueda.
+- **Migración.** Los 13 estilos anteriores pasan al mismo esquema full-bleed
+  conservando su identidad visual.
+
+### Archivos
+
+- `utils/qr-styler.js`, `test/qr-styler.test.mjs`, `commands/qr.js`,
+  `commands/help.js`, `README.md`.
+
+### Verificación
+
+- `npm test` -> 238 tests pasan.
+- Cada estilo full-bleed conserva los tres ojos y la matriz ocupa entre 55% y
+  65% del área visible.

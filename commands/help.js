@@ -12,7 +12,7 @@ const EXTRA = [
   '',
   `🌐 *${p}traducir <idioma> <texto>* - Traduce (es/en/pt/fr/it); también responde a un mensaje.`,
   '',
-  `🔳 *${p}qr <texto>* - Genera un código QR.`,
+  `🔳 *${p}qr [estilo] [sticker] [--titulo "TEXTO"] <texto>* - Sin estilo genera un QR clásico de alto contraste. Estilos: *ig*, *neon*, *circular*, *liquid*, *degradado*, *foto*, *azul*, *verde*, *badge*, *memphis*, *3d*, *app*, *mosaic*, *hexagono*, *visor*, *cyber*, *oro*, *punteado*, *mancha*, *sombra*, *tech*, *bicolor* (con o sin *--*). Adjunta o cita una imagen para usarla de logo (o de fondo con *foto*).`,
   '',
   `💤 *${p}afk [motivo]* - Te marca AFK y PixelBot avisa si te mencionan. (*${p}afk off* para quitarlo)`,
   '',
