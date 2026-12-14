@@ -1,0 +1,32 @@
+{
+  "name": "bot-stickers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bot personal de stickers para WhatsApp",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "test": "node --test test/*.test.mjs",
+    "backup": "node scripts/backup.mjs",
+    "reset:memory": "node scripts/reset-memory.mjs",
+    "watchdog": "powershell -ExecutionPolicy Bypass -File scripts/watchdog.ps1",
+    "install-task": "powershell -ExecutionPolicy Bypass -File scripts/install-task.ps1",
+    "postinstall": "node scripts/patch-baileys.mjs"
+  },
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.2",
+    "better-sqlite3": "^11.10.0",
+    "express": "^4.22.3",
+    "opentype.js": "^2.0.0",
+    "pino": "^9.6.0",
+    "qrcode": "1.5.4",
+    "sharp": "^0.35.0",
+    "wa-sticker-formatter": "5.0.0",
+    "ws": "^8.23.1"
+  }
+}

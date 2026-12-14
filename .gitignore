@@ -1,0 +1,40 @@
+# Dependencias
+node_modules/
+
+# Secretos y variables de entorno (nunca subir)
+.env
+.env.*
+!.env.example
+pixelbot.env
+env.txt
+
+# Sesión y autenticación de WhatsApp (incluye copias de seguridad)
+/auth/
+/auth.bak/
+/auth.bak-*/
+/auth_info*
+/session*
+*.credentials.json
+
+# Datos en tiempo real: SQLite, memoria, estado aprendido
+/data/
+/backups/
+
+# Logs
+/logs/
+*.log
+
+# Multimedia y exportaciones generadas
+/exports/
+qr.png
+*.webp
+
+# Cookies de yt-dlp (credenciales de sesión)
+*.cookies.txt
+7deb3482-e7bd-4054-a119-9d260e5a0fa2.txt
+
+# Temporales del sistema y del editor
+*.tmp
+*.tmp-*
+Thumbs.db
+.DS_Store

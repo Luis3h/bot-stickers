@@ -1,0 +1,338 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import readline from 'node:readline'
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+} from '@whiskeysockets/baileys'
+import pino from 'pino'
+import QRCode from 'qrcode'
+import config from './config.js'
+import { isMp3MediaMessage, takePendingMp3 } from './commands/mp3.js'
+import { canRespond } from './utils/access.js'
+import { detectAiTrigger } from './utils/ai.js'
+import { handleMessage, invokeCommand } from './utils/commands.js'
+import { closeDb, initDb } from './utils/db.js'
+import { handleParticipantsUpdate } from './utils/groups.js'
+import { recordActivity, setConnection, startHeartbeat } from './utils/health.js'
+import { hasExtractAudioIntent } from './utils/intent.js'
+import { installConsoleCapture } from './utils/logbus.js'
+import { describeMessage, extractText, getQuotedMessage } from './utils/media.js'
+import { getStoredMessage, rememberMediaMessage, rememberMessage } from './utils/message-store.js'
+import { sendTracked } from './utils/outgoing.js'
+import {
+  handlePollUpdateEvent,
+  handlePollUpdateMessage,
+  handleReactionEvent,
+} from './utils/poll-reactions.js'
+import { logBotAdminStatus } from './utils/roles.js'
+import { runBackup } from './scripts/backup.mjs'
+import { startScheduler, stopScheduler } from './utils/scheduler.js'
+import { patchSoundStickerProto } from './utils/soundsticker.js'
+import { recordMessage } from './utils/stats.js'
+import { learnFromText } from './utils/style.js'
+import { handleAfk } from './utils/afk.js'
+import { cleanExpiredTemp, cleanTemp } from './utils/temp.js'
+import { startPanel, stopPanel } from './web/server.js'
+
+const logger = pino({ level: config.logLevel })
+const qrFile = path.join(config.paths.root, 'qr.png')
+
+if (typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(path.join(config.paths.root, '.env'))
+  } catch {
+  }
+}
+
+for (const dir of [config.paths.auth, config.paths.temp, config.paths.stickers]) {
+  fs.mkdirSync(dir, { recursive: true })
+}
+
+cleanTemp()
+initDb()
+
+// Baileys no trae los campos de los sound stickers: se parchean encode/decode
+// al arrancar para poder leer el audio de un sticker citado (comando .mp3).
+patchSoundStickerProto()
+
+if (config.database?.backupOnStart !== false) {
+  runBackup().catch((error) => console.log(`[WARN] No pude hacer el backup inicial: ${error.message}`))
+}
+
+let reconnectTimer = null
+let currentSock = null
+
+async function showQr(qr) {
+  console.log('')
+  console.log('Escanea este QR desde WhatsApp > Dispositivos vinculados > Vincular dispositivo:')
+  console.log('')
+
+  try {
+    console.log(await QRCode.toString(qr, { type: 'terminal', small: true }))
+  } catch (error) {
+    console.log('[!] No pude dibujar el QR en la terminal:', error.message)
+  }
+
+  try {
+    await QRCode.toFile(qrFile, qr, { width: 512, margin: 2 })
+    console.log(`Tambien guarde el QR en: ${qrFile}`)
+  } catch (error) {
+    console.log('[!] No pude guardar qr.png:', error.message)
+  }
+
+  console.log('')
+}
+
+async function start() {
+  const { state, saveCreds } = await useMultiFileAuthState(config.paths.auth)
+
+  let version
+  try {
+    ;({ version } = await fetchLatestBaileysVersion())
+  } catch (error) {
+    console.log('[!] No pude consultar la version de WhatsApp Web; uso la de Baileys.')
+  }
+
+  const sock = makeWASocket({
+    ...(version ? { version } : {}),
+    auth: state,
+    logger,
+    // Baileys lo usa para recuperar el mensaje original (por ejemplo, el
+    // messageSecret al descifrar votos de encuesta o respuestas de eventos).
+    getMessage: async (key) => getStoredMessage(key),
+  })
+
+  sock.ev.process(async (events) => {
+    if (events['connection.update']) {
+      const { connection, lastDisconnect, qr } = events['connection.update']
+
+      if (qr) await showQr(qr)
+
+      if (connection === 'open') {
+        setConnection(true)
+        console.log(`[OK] Conectado como ${sock.user?.name || sock.user?.id || 'WhatsApp'}`)
+        if (fs.existsSync(qrFile)) fs.rmSync(qrFile, { force: true })
+
+        logBotAdminStatus(sock).catch((error) => {
+          console.log('[WARN] No pude revisar si soy admin:', error.message)
+        })
+      }
+
+      if (connection === 'close') {
+        currentSock = null
+        setConnection(false)
+        const statusCode = lastDisconnect?.error?.output?.statusCode
+
+        if (statusCode === DisconnectReason.loggedOut) {
+          console.log('[!] La sesion se cerro (logged out).')
+          console.log('Borra la carpeta auth/ y ejecuta npm start para vincular de nuevo.')
+          process.exit(0)
+        }
+
+        console.log(`[!] Conexion cerrada (codigo ${statusCode ?? 'desconocido'}). Reconectando en 3 s...`)
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null
+            start().catch((error) => {
+              console.log('[ERROR] No pude reconectar:', error.message)
+            })
+          }, 3000)
+        }
+      }
+    }
+
+    if (events['creds.update']) {
+      await saveCreds()
+    }
+
+    if (events['group-participants.update']) {
+      handleParticipantsUpdate(sock, events['group-participants.update']).catch((error) => {
+        console.log('[WARN] No pude mandar la bienvenida:', error.message)
+      })
+    }
+
+    if (events['message_reaction']) {
+      handleReactionEvent(events['message_reaction'])
+    }
+
+    if (events['messages.update']) {
+      handlePollUpdateEvent(events['messages.update'])
+    }
+
+    if (events['messages.upsert']) {
+      const { messages, type } = events['messages.upsert']
+      if (type !== 'notify' || !Array.isArray(messages)) return
+
+      for (const message of messages) {
+        const jid = message.key?.remoteJid
+        if (!jid) continue
+        rememberMessage(message)
+        rememberMediaMessage(message)
+        if (!canRespond(message)) continue
+
+        if (!message.key?.fromMe) {
+          recordActivity()
+          recordMessage(jid, message.key?.participant || jid, message.pushName || '')
+        }
+
+        // .mp3 sin archivo dejo una espera de 45 s: el siguiente media de ese
+        // usuario se procesa directo, sin pasar por comandos ni IA.
+        const pending = message.key?.fromMe ? null : takePendingMp3(message)
+        if (pending && isMp3MediaMessage(message.message)) {
+          const args = pending.fileName ? ` ${pending.fileName}` : ''
+          handleMessage(sock, message, `${config.prefix}mp3${args}`).catch((error) => {
+            console.log('[ERROR] Al procesar el .mp3 pendiente:', error.message)
+          })
+          continue
+        }
+
+        // Voto de encuesta nativa: se descifra y se guarda; no es texto de chat.
+        if (await handlePollUpdateMessage(sock, message)) continue
+
+        const kind = describeMessage(message.message)
+
+        if (kind === 'otro' || kind === 'sin contenido') continue
+
+        const text = extractText(message.message)
+
+        // Aprender estilo automaticamente de los mensajes del chat (sin guardar contenido sensible en DB).
+        if (text && !message.key?.fromMe) {
+          try {
+            learnFromText(text, { name: message.pushName || '' })
+          } catch (error) {
+            console.log(`[WARN] No pude aprender el estilo: ${error.message}`)
+          }
+        }
+
+        let afk = { cleared: false, notified: false }
+        if (!message.key?.fromMe) {
+          try {
+            afk = await handleAfk(sock, message, text) || afk
+          } catch (error) {
+            console.log(`[WARN] No pude procesar AFK: ${error.message}`)
+          }
+        }
+
+        // Si acaba de volver de AFK, no dispares IA/comandos extra por ese mismo mensaje.
+        const isCommandLike = /^\s*[./!]/.test(String(text || ''))
+        if (afk.cleared && !isCommandLike) continue
+
+        // Pedido en lenguaje natural sin archivo citado/adjunto: abre la
+        // espera de media ejecutando .mp3, que se encarga de armarla.
+        if (
+          !pending &&
+          !message.key?.fromMe &&
+          kind === 'texto' &&
+          !isCommandLike &&
+          !getQuotedMessage(message.message) &&
+          hasExtractAudioIntent(text) &&
+          detectAiTrigger(sock, message, text)
+        ) {
+          handleMessage(sock, message, `${config.prefix}mp3`).catch((error) => {
+            console.log('[ERROR] Al preparar el .mp3 pendiente:', error.message)
+          })
+          continue
+        }
+
+        handleMessage(sock, message, text).catch((error) => {
+          console.log('[ERROR] Al procesar un mensaje:', error.message)
+        })
+      }
+    }
+  })
+
+  currentSock = sock
+
+  return sock
+}
+
+process.on('uncaughtException', (error) => {
+  console.log('[ERROR] Error no controlado:', error)
+})
+
+process.on('unhandledRejection', (error) => {
+  console.log('[ERROR] Promesa rechazada sin manejar:', error)
+})
+
+const terminal = readline.createInterface({ input: process.stdin, output: process.stdout })
+
+const originalLog = console.log
+
+console.log = (...args) => {
+  readline.cursorTo(process.stdout, 0)
+  readline.clearLine(process.stdout, 0)
+  originalLog.apply(console, args)
+  terminal.prompt(true)
+}
+
+installConsoleCapture()
+
+terminal.on('line', async (line) => {
+  const text = line.trim()
+  if (!text) return
+
+  if (!currentSock) {
+    console.log('[!] No hay conexion todavia.')
+    return
+  }
+
+  const target = (config.onlyGroupJid || '').trim()
+  if (!target) {
+    console.log('[!] Define onlyGroupJid en config.js para saber a que chat enviar.')
+    return
+  }
+
+  try {
+    await sendTracked(currentSock, target, { text })
+  } catch (error) {
+    console.log(`[!] No pude enviar: ${error.message}`)
+  }
+})
+
+function shutdown() {
+  clearInterval(tempCleanupTimer)
+  try {
+    stopPanel()
+  } catch {
+  }
+  try {
+    stopScheduler()
+  } catch {
+  }
+  try {
+    closeDb()
+  } catch {
+  }
+  cleanTemp()
+  process.exit(0)
+}
+
+process.once('SIGINT', shutdown)
+process.once('SIGTERM', shutdown)
+
+console.log('Iniciando bot de stickers...')
+startHeartbeat()
+startScheduler(() => currentSock)
+const tempCleanupTimer = setInterval(() => cleanExpiredTemp(), 10 * 60 * 1000)
+if (typeof tempCleanupTimer.unref === 'function') tempCleanupTimer.unref()
+
+if (config.panel?.enabled !== false) {
+  startPanel({
+    getSock: () => currentSock,
+    openBrowser: true,
+    sendCommand: async (jid, name, argsText) => {
+      if (!currentSock) return { ok: false, output: 'El bot no esta conectado.' }
+      const fakeMessage = {
+        key: { remoteJid: jid, participant: jid, fromMe: true },
+      }
+      return invokeCommand(currentSock, fakeMessage, name, argsText)
+    },
+  })
+}
+
+start().catch((error) => {
+  console.log('[ERROR] No se pudo iniciar el bot:', error)
+  process.exit(1)
+})

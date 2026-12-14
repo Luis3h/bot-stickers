@@ -1,0 +1,168 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { proto } from '@whiskeysockets/baileys'
+import {
+  almostStaticPlan,
+  fitWebpLong,
+  patchSoundStickerProto,
+  soundStickerAudioBytes,
+} from '../utils/soundsticker.js'
+
+// Activa el parche de encode/decode tal como lo hace index.js al arrancar.
+patchSoundStickerProto()
+
+const SOUND_STICKER = {
+  stickerMessage: {
+    url: 'https://mmg.whatsapp.net/sticker',
+    mediaKey: new Uint8Array([1, 2, 3]),
+    mimetype: 'image/webp',
+    isAnimated: true,
+    fileLength: 1000,
+    audioMessage: {
+      url: 'https://mmg.whatsapp.net/audio',
+      mediaKey: new Uint8Array([4, 5, 6]),
+      mimetype: 'audio/ogg; codecs=opus',
+      seconds: 7,
+    },
+  },
+}
+
+// Encoder falso: reproduce los pesos del log real de un Short de ~32 s y evita
+// depender de ffmpeg en las pruebas unitarias.
+function fakeLongEncoder({ rescueBytes, trimmedBytes = 0 } = {}) {
+  const calls = []
+
+  return {
+    calls,
+    async encode(input, settings) {
+      calls.push({ ...settings })
+
+      if (settings.size === 224 && settings.fps === 10) {
+        return {
+          sticker: {
+            length: settings.quality >= 18 ? 1_097_436 : 945_794,
+          },
+        }
+      }
+
+      if (settings.size === 192 && settings.fps === 8) {
+        if (settings.duration < 32 && trimmedBytes) {
+          return { sticker: { length: trimmedBytes } }
+        }
+
+        return { sticker: { length: rescueBytes } }
+      }
+
+      throw new Error(`codificacion inesperada: ${JSON.stringify(settings)}`)
+    },
+  }
+}
+
+test('25-39s: si 224px no cabe, rescata a 192px/8fps en vez de fallar', async () => {
+  const encoder = fakeLongEncoder({ rescueBytes: 700_000 })
+
+  const fit = await fitWebpLong(
+    'video.mp4',
+    32,
+    0,
+    800_000,
+    [224, 192],
+    8,
+    [10, 8],
+    encoder.encode,
+  )
+
+  assert.equal(fit.fps, 8)
+  assert.equal(fit.size, 192)
+  assert.equal(fit.quality, 8)
+  assert.equal(fit.duration, 32)
+  assert.ok(
+    encoder.calls.some((call) => call.size === 192 && call.fps === 8),
+    'debe probar el piso 192px/8fps',
+  )
+})
+
+test('25-39s: si ni el rescate cabe, recorta la duracion del video', async () => {
+  const encoder = fakeLongEncoder({ rescueBytes: 900_000, trimmedBytes: 700_000 })
+
+  const fit = await fitWebpLong(
+    'video.mp4',
+    32,
+    0,
+    800_000,
+    [224, 192],
+    8,
+    [10, 8],
+    encoder.encode,
+  )
+
+  assert.ok(fit.duration < 32, 'debe acortar el video')
+  assert.equal(fit.fps, 8)
+  assert.equal(fit.size, 192)
+  assert.ok(
+    encoder.calls.some((call) => call.duration < 32 && call.size === 192 && call.fps === 8),
+    'debe reintentar el piso con menos duracion',
+  )
+})
+
+test('video casi estatico largo: fotograma HD y presupuesto de audio estatico', () => {
+  const plan = almostStaticPlan(481.97)
+
+  // Un solo fotograma a 512px/calidad 80 en vez del video a 192px.
+  assert.equal(plan.frame.size, 512)
+  assert.equal(plan.frame.quality, 80)
+  // El audio usa el presupuesto completo del sticker estatico (~950 KB),
+  // no el 25% (~220 KB) que se reserva cuando compite con el video.
+  assert.equal(plan.audioBudget, 950_000)
+  // Nunca por debajo de 20 kbps para que no suene robotico.
+  assert.ok(plan.audioMinKbps >= 20)
+  // 8 minutos no caben: se conservan varios minutos (4-5+) en buena calidad.
+  assert.ok(plan.seconds >= 240)
+  assert.ok(plan.seconds < 481.97)
+})
+
+test('video casi estatico corto: conserva toda la duracion', () => {
+  assert.equal(almostStaticPlan(30).seconds, 30)
+})
+
+test('sound sticker: el audio sobrevive encode/decode (campo 134)', () => {
+  const bytes = proto.Message.encode(SOUND_STICKER).finish()
+  const decoded = proto.Message.decode(bytes)
+
+  assert.equal(decoded.stickerMessage?.url, SOUND_STICKER.stickerMessage.url)
+  assert.equal(decoded.stickerMessage?.mimetype, 'image/webp')
+  assert.equal(decoded.stickerMessage?.isAnimated, true)
+  assert.ok(decoded.stickerMessage?.audioMessage, 'el AudioMessage debe recuperarse')
+  assert.equal(decoded.stickerMessage.audioMessage.url, SOUND_STICKER.stickerMessage.audioMessage.url)
+  assert.equal(decoded.stickerMessage.audioMessage.mimetype, 'audio/ogg; codecs=opus')
+  assert.equal(decoded.stickerMessage.audioMessage.seconds, 7)
+})
+
+test('sound sticker citado: la cita tambien conserva el audio del sticker', () => {
+  const reply = {
+    extendedTextMessage: {
+      text: '.mp3',
+      contextInfo: {
+        stanzaId: 'citado',
+        participant: '900000000009@s.whatsapp.net',
+        quotedMessage: SOUND_STICKER,
+      },
+    },
+  }
+
+  const decoded = proto.Message.decode(proto.Message.encode(reply).finish())
+  const quoted = decoded.extendedTextMessage?.contextInfo?.quotedMessage
+
+  assert.ok(quoted?.stickerMessage, 'el sticker citado debe existir')
+  assert.equal(quoted.stickerMessage.audioMessage?.url, SOUND_STICKER.stickerMessage.audioMessage.url)
+  assert.equal(quoted.stickerMessage.audioMessage?.seconds, 7)
+})
+
+test('sticker normal: sigue decodificando igual y sin audio inventado', () => {
+  const plain = { stickerMessage: { url: 'https://mmg.whatsapp.net/plain', mimetype: 'image/webp' } }
+  const decoded = proto.Message.decode(proto.Message.encode(plain).finish())
+
+  assert.equal(decoded.stickerMessage?.url, plain.stickerMessage.url)
+  assert.equal(decoded.stickerMessage?.audioMessage, undefined)
+  assert.equal(soundStickerAudioBytes(proto.Message.encode(plain).finish()), null)
+})

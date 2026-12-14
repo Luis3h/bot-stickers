@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { extractTikTokUrl } from '../utils/tiktok.js'
+
+test('extractTikTokUrl: normaliza videos a la URL canonica', () => {
+  assert.equal(
+    extractTikTokUrl('mira https://www.tiktok.com/@alguien/video/7715314370300972309?foo=bar'),
+    'https://www.tiktok.com/@_/video/7715314370300972309',
+  )
+})
+
+test('extractTikTokUrl: normaliza posts de fotos a la URL canonica', () => {
+  assert.equal(
+    extractTikTokUrl(
+      'https://www.tiktok.com/@momazosbocchijeje_67sem/photo/7715314370300972309?_r=1&_t=ZS-9C8tAzkEIvk',
+    ),
+    'https://www.tiktok.com/@_/photo/7715314370300972309',
+  )
+})
+
+test('extractTikTokUrl: los enlaces cortos quedan como estan', () => {
+  assert.equal(
+    extractTikTokUrl('https://vt.tiktok.com/ZSG2EuAXs/'),
+    'https://vt.tiktok.com/ZSG2EuAXs/',
+  )
+  assert.equal(
+    extractTikTokUrl('https://vm.tiktok.com/ZMabc123/'),
+    'https://vm.tiktok.com/ZMabc123/',
+  )
+})
+
+test('extractTikTokUrl: sin enlace de TikTok devuelve null', () => {
+  assert.equal(extractTikTokUrl('no hay enlace aqui'), null)
+  assert.equal(extractTikTokUrl(''), null)
+  assert.equal(extractTikTokUrl(null), null)
+})
