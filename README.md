@@ -1,6 +1,6 @@
 # bot-stickers
 
-Bot personal de stickers para WhatsApp. Un bot flexible y potente que procesa comandos en chats de WhatsApp para generar stickers, videos, texto e interacciones diversas.
+Bot personal de WhatsApp para crear stickers, descargar videos y música, y jugar con una IA en los grupos.
 
 ## 📦 Version
 
@@ -11,7 +11,7 @@ Bot personal de stickers para WhatsApp. Un bot flexible y potente que procesa co
 ## 📋 Tabla de Contenidos
 
 1. [Descripción General](#-descripción-general)
-2. [Fases y Cambios Recientes](#-fases-y-cambios-recentes)
+2. [Fases y Cambios Recientes](#-fases-y-cambios-recientes)
 3. [Instalación](#instalación)
 4. [Configuración](#configuración)
 5. [Comandos Disponibles](#comandos-disponibles)
@@ -83,15 +83,16 @@ El archivo principal de configuración es `config.js`. Las principales opciones 
 | Configuración | Descripción |
 |--------------|-------------|
 | `respondTo` | `'owner'` (solo tu cuenta), `'all'` (cualquiera), `'list'` (tu cuenta + allowedJids) |
-| `allowedJids` | Lista de JIDs permitidos para comandos |
-| `onlyGroupJid` | Grupo específico donde los comandos funcionan (opcional) |
+| `allowedJids` | Lista de JIDs permitidos para comandos (se lee de `ALLOWED_JIDS` en `.env`) |
+| `onlyGroupJid` | Grupo específico donde los comandos funcionan (se lee de `ONLY_GROUP_JID` en `.env`) |
 | `pack` / `author` | Pack y autor para los stickers generados |
 | `tts` | Configuración de texto a voz (voz, rate, volume, pitch) |
 | `database` | Configuración de SQLite (backup, keepBackups) |
+| `paths.backups` | Carpeta de respaldos. Por defecto `%LOCALAPPDATA%\pixelbot\backups`, fuera de OneDrive: las copias incluyen `auth/`, `.env` y la base de datos |
 | `security` | Límites de tasa por comando |
 | `panel` | Panel web local (127.0.0.1:8787) |
 
-Ver `config.js` para la configuración completa con todos los valores y defaults.
+Ver `config.js` para la configuración completa con todos los valores y defaults. Los JIDs de acceso y del creador se configuran en `.env` (`ALLOWED_JIDS`, `ONLY_GROUP_JID`, `CREATOR_JIDS`, `CREATOR_NAME`).
 
 ## 📝 Comandos Disponibles
 
@@ -145,7 +146,7 @@ El bot responde a comandos prefijados con `.` y a la IA mencionando `@pixelbot`.
 | `.onEvil` | Activa el modo malvado (personalidad pesada, insultos y carrilla; solo el creador) |
 | `.offEvil` | Desactiva el modo malvado y vuelve a la personalidad normal (solo el creador) |
 
-`add`, `kick` y `promote` también se pueden pedir hablando ("agrega a 573001234567", "expulsa a Juan", "dale admin a Ana"); las acciones piden confirmación con `sí` / `no`.
+`add`, `kick` y `promote` también se pueden pedir hablando ("agrega a +00 000 000 0000", "expulsa a Juan", "dale admin a Ana"); las acciones piden confirmación con `sí` / `no`.
 
 ### Utilidades del grupo
 

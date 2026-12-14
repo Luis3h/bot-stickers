@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { detectAiTrigger } from '../utils/ai.js'
 import { rememberSent } from '../utils/outgoing.js'
 
-const BOT = '900000000008@s.whatsapp.net'
-const USER = '900000000005@s.whatsapp.net'
-const GROUP = '900000000000000001@g.us'
+const BOT = '111111111111@s.whatsapp.net'
+const USER = '222222222222@s.whatsapp.net'
+const GROUP = '120363000000000001@g.us'
 
 const sock = { user: { id: BOT } }
 

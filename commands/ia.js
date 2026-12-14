@@ -611,7 +611,7 @@ export default {
 
     const baseSystemPrompt = ai.systemPrompt || 'Eres PixelBot, un asistente de WhatsApp. Responde natural, claro y corto.'
     const creator = getCreator()
-    const creatorName = ai.creatorName || creator?.name || creator?.jid || 'Alex'
+    const creatorName = ai.creatorName || creator?.name || creator?.jid || 'Creador'
     const speaker = speakerFromMessage(ctx)
     const isCreator = await isCreatorMessage(ctx.sock, ctx.message)
     const trigger = detectAiTrigger(ctx.sock, ctx.message, ctx.text)

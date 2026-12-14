@@ -138,7 +138,7 @@ test('voto: descifra aunque el cliente use LID para creador y votante', async ()
     .prepare(
       'INSERT INTO member_stats (chat, jid, messages, commands, stickers, nickname, last_seen) VALUES (?, ?, 1, 0, 0, ?, ?)',
     )
-    .run('grupo@g.us', voterLid, 'Alex Angel Gonzalez', new Date().toISOString())
+    .run('grupo@g.us', voterLid, 'Alex Gonzalez', new Date().toISOString())
 
   const vote = encryptVote([sha256('Sí')], {
     secret,
@@ -178,7 +178,7 @@ test('voto: descifra aunque el cliente use LID para creador y votante', async ()
   assert.equal(results.counts[0], 1)
   assert.equal(results.counts[1], 0)
   // Se guardó con el PN canónico, pero el nombre se resolvió por el LID.
-  assert.equal(polls.pollVoteBreakdown(created.id)[0].voters[0].name, 'Alex Angel Gonzalez')
+  assert.equal(polls.pollVoteBreakdown(created.id)[0].voters[0].name, 'Alex Gonzalez')
 })
 
 test('voto: usa el secreto persistido en SQLite si el store ya no tiene el mensaje', async () => {
@@ -308,14 +308,14 @@ test('votos: el desglose resuelve nombres de member_stats por @lid y su equivale
     .prepare(
       'INSERT INTO member_stats (chat, jid, messages, commands, stickers, nickname, last_seen) VALUES (?, ?, 1, 0, 0, ?, ?)',
     )
-  insert.run(chat, '900000000000004@lid', 'Alex Angel Gonzalez', now)
+  insert.run(chat, '555555555555555@lid', 'Alex Gonzalez', now)
   insert.run(chat, '777@lid', 'Votante PN', now)
 
-  polls.castVote(created.id, '900000000000004@lid', 0, '')
+  polls.castVote(created.id, '555555555555555@lid', 0, '')
   polls.castVote(created.id, '777@s.whatsapp.net', 1, '')
 
   const rows = polls.pollVoteBreakdown(created.id)
-  assert.equal(rows[0].voters[0].name, 'Alex Angel Gonzalez')
+  assert.equal(rows[0].voters[0].name, 'Alex Gonzalez')
   // El voto se guardó como PN, pero member_stats lo tiene como LID.
   assert.equal(rows[1].voters[0].name, 'Votante PN')
 })

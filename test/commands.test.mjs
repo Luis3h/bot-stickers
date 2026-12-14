@@ -246,14 +246,14 @@ test('.help incluye todos los comandos activos y sus alias', { skip }, async () 
 test('invokeCommand: lo que el comando envía sale de verdad, no solo se captura', { skip }, async () => {
   const sent = []
   const sock = {
-    user: { id: '900000000008@s.whatsapp.net' },
+    user: { id: '111111111111@s.whatsapp.net' },
     sendMessage: async (jid, content) => {
       sent.push({ jid, content })
       return { key: { id: `sent-${sent.length}` } }
     },
   }
   const message = {
-    key: { remoteJid: '900000000005@s.whatsapp.net', fromMe: false, id: 'test-invoke-ship' },
+    key: { remoteJid: '222222222222@s.whatsapp.net', fromMe: false, id: 'test-invoke-ship' },
     message: { conversation: '.ship ana y beto' },
     pushName: 'Prueba',
   }
@@ -274,7 +274,7 @@ test('invokeCommand: .poll creado por la IA guarda messageId y messageSecret', {
   const sent = []
 
   const sock = {
-    user: { id: '900000000008:6@s.whatsapp.net' },
+    user: { id: '111111111111:6@s.whatsapp.net' },
     sendMessage: async (jid, content) => {
       sent.push({ jid, content })
       return {
@@ -290,7 +290,7 @@ test('invokeCommand: .poll creado por la IA guarda messageId y messageSecret', {
     key: {
       remoteJid: 'grupo-prueba@g.us',
       fromMe: false,
-      participant: '900000000005@s.whatsapp.net',
+      participant: '222222222222@s.whatsapp.net',
       id: 'ai-poll-msg',
     },
     message: { conversation: '@pixelbot crea una encuesta' },
@@ -315,9 +315,11 @@ test('invokeCommand: .poll creado por la IA guarda messageId y messageSecret', {
 // routeWelcomeCommand es privada (no se exporta desde utils/commands.js):
 // solo se pueden probar las funciones exportadas.
 
-const GROUP = config.onlyGroupJid
-const OWNER = '900000000005@s.whatsapp.net'
-const fakeSock = { user: { id: '900000000008:6@s.whatsapp.net' } }
+const GROUP = '120363000000000001@g.us'
+const OWNER = '222222222222@s.whatsapp.net'
+// Las pruebas no cargan .env: fijamos el grupo ficticio para ejercitar el control de acceso.
+config.onlyGroupJid = GROUP
+const fakeSock = { user: { id: '111111111111:6@s.whatsapp.net' } }
 
 function fakeMessage(text) {
   return {
@@ -346,7 +348,7 @@ test('classifyMessage: "dame la bienvenida bro" responde por IA, no busca músic
 
 test('invokeCommand: .yt no busca canción para "dame la bienvenida"', { skip }, async () => {
   const sock = {
-    user: { id: '900000000008@s.whatsapp.net' },
+    user: { id: '111111111111@s.whatsapp.net' },
     sendMessage: async () => ({ key: { id: 'x' } }),
   }
   const message = {
@@ -483,7 +485,7 @@ test('classifyMessage: .mp3 con sticker con sonido citado no se ignora', { skip 
 
 test('invokeCommand: .mp3 con sticker mudo avisa que no tiene audio', { skip }, async () => {
   const sock = {
-    user: { id: '900000000008@s.whatsapp.net' },
+    user: { id: '111111111111@s.whatsapp.net' },
     sendMessage: async () => ({ key: { id: 'x' } }),
   }
   const message = messageQuotingAudio('.mp3', QUOTED_STICKER)
@@ -534,7 +536,7 @@ test('classifyMessage: .mp3 con video adjunto y nombre opcional', { skip }, () =
 
 test('invokeCommand: .mp3 sin media arma la espera de 45 s sin descargar nada', { skip }, async () => {
   const sock = {
-    user: { id: '900000000008@s.whatsapp.net' },
+    user: { id: '111111111111@s.whatsapp.net' },
     sendMessage: async () => ({ key: { id: 'x' } }),
   }
   const message = {
@@ -557,7 +559,7 @@ test('classifyMessage: citar un mensaje del bot va a la IA sin mención', { skip
       extendedTextMessage: {
         text: 'y eso?',
         contextInfo: {
-          participant: '900000000008@s.whatsapp.net',
+          participant: '111111111111@s.whatsapp.net',
           stanzaId: 'bot-msg',
           quotedMessage: { conversation: 'hola' },
         },

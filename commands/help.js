@@ -84,7 +84,7 @@ export default {
       '',
       `👑 *${p}promote @persona* - Da admin a un miembro del grupo.`,
       '',
-      '📌 También puedes pedirlo hablando: "agrega a 573001234567", "expulsa a Juan" o "dale admin a Ana". Las acciones piden confirmación con *sí* / *no*.',
+      '📌 También puedes pedirlo hablando: "agrega a +00 000 000 0000", "expulsa a Juan" o "dale admin a Ana". Las acciones piden confirmación con *sí* / *no*.',
       '',
       `📜 *${p}rules* - Muestra las reglas del grupo.`,
       '',

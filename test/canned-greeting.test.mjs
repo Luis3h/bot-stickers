@@ -5,8 +5,8 @@ import { avoidCannedGreeting } from '../commands/ia.js'
 const actualCannedReplies = [
   '¿Qué onda, Alex! ¿Qué se arma hoy o qué?',
   '¿Qué onda, Alex? ¿Qué se armó o qué?',
-  '¿Qué tal, Alex Ángel? ¿Todo bien o qué show?',
-  'qué onda Alex Ángel, ¿qué se arma hoy o qué?',
+  '¿Qué tal, Alex? ¿Todo bien o qué show?',
+  'qué onda Alex, ¿qué se arma hoy o qué?',
 ]
 
 test('saludo simple reemplaza aperturas sociales canned por un espejo natural', () => {

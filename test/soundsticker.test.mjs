@@ -144,7 +144,7 @@ test('sound sticker citado: la cita tambien conserva el audio del sticker', () =
       text: '.mp3',
       contextInfo: {
         stanzaId: 'citado',
-        participant: '900000000009@s.whatsapp.net',
+        participant: '333333333333@s.whatsapp.net',
         quotedMessage: SOUND_STICKER,
       },
     },

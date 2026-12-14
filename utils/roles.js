@@ -54,7 +54,7 @@ function ownerJids() {
     .filter(Boolean)
 }
 
-// El creador se configura en config.ai.creatorJids (Alex). Ni owners ni admins cuentan.
+// El creador se configura en config.ai.creatorJids (CREATOR_JIDS en .env). Ni owners ni admins cuentan.
 export function creatorJids() {
   return (Array.isArray(config.ai?.creatorJids) ? config.ai.creatorJids : [])
     .map(normalizeJid)

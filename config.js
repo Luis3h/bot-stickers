@@ -1,8 +1,24 @@
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
 const windowsDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows'
+
+// Las copias de seguridad incluyen auth/, .env y la base de datos, asi que no
+// deben vivir dentro del proyecto: si el proyecto esta en OneDrive (o en otra
+// carpeta sincronizada), esas credenciales terminarian subidas a la nube.
+// Cambia esta ruta si prefieres otro disco local.
+const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share')
+const backupsDir = path.join(localAppData, 'pixelbot', 'backups')
+
+// Lista de JIDs desde una variable de entorno (separados por coma, espacio o salto de linea).
+function envList(name) {
+  return String(process.env[name] || '')
+    .split(/[\s,;]+/)
+    .map((value) => value.trim())
+    .filter(Boolean)
+}
 
 export default {
   prefix: '.',
@@ -10,16 +26,12 @@ export default {
   // 'owner' = solo mensajes de tu cuenta; 'all' = cualquiera; 'list' = tu cuenta + allowedJids
   respondTo: 'list',
 
-  allowedJids: [
-    '900000000005@s.whatsapp.net',
-    '900000000006@s.whatsapp.net',
-    '90000000010@s.whatsapp.net',
-    '900000000007@s.whatsapp.net',
-    '9000000011@s.whatsapp.net',
-  ],
+  // Listas de acceso desde .env (JIDs separados por coma), para no versionar
+  // numeros reales en el repositorio. Ver .env.example.
+  allowedJids: envList('ALLOWED_JIDS'),
 
-  // Si se define, los comandos solo funcionan en este grupo y todos sus miembros pueden usarlos.
-  onlyGroupJid: '900000000000000001@g.us',
+  // Si se define (ONLY_GROUP_JID), los comandos solo funcionan en este grupo y todos sus miembros pueden usarlos.
+  onlyGroupJid: String(process.env.ONLY_GROUP_JID || '').trim(),
 
   // Duenos adicionales del bot (ademas de tu propia cuenta, que siempre cuenta por fromMe).
   // JIDs adicionales protegidos contra expulsion. La administracion de miembros solo la puede pedir un admin del grupo.
@@ -151,8 +163,8 @@ export default {
         webSearch: false,
       },
     ],
-    creatorName: 'Alex',
-    creatorJids: ['900000000007@s.whatsapp.net'],
+    creatorName: String(process.env.CREATOR_NAME || '').trim() || 'Creador',
+    creatorJids: envList('CREATOR_JIDS'),
 
     // Prompt base: identidad minima. El tono real lo define el chat (modo camaleon);
     // la forma final se ajusta en caliente con utils/persona.js y utils/style.js.
@@ -237,7 +249,7 @@ export default {
     memory: path.join(root, 'data', 'ai-memory.json'),
     groups: path.join(root, 'data', 'groups.json'),
     db: path.join(root, 'data', 'pixelbot.sqlite'),
-    backups: path.join(root, 'backups'),
+    backups: backupsDir,
     logs: path.join(root, 'logs'),
   },
 

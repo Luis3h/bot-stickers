@@ -563,10 +563,10 @@ comparaba los JIDs configurados contra el JID del mensaje, por lo que el refuerz
 - La detección del creador (`isCreator`) ahora es asíncrona y, además de `fromMe` y los JIDs
   configurados, revisa en grupos el `id`, `lid` y `phoneNumber` del participante en la metadata
   del grupo. Así el trato preferente se activa también cuando WhatsApp usa LID.
-- Se corrigió el JID de Alex: estaba como `9000000012@s.whatsapp.net` (sin el código de país)
-  y su número real es `+57 9000000012`, o sea `900000000007@s.whatsapp.net`. Con el JID
+- Se corrigió el JID de Alex: estaba como `1234567890@s.whatsapp.net` (sin el código de país)
+  y su número real es `+00 000 000 0000`, o sea `1234567890@s.whatsapp.net`. Con el JID
   equivocado, `sameJid` nunca podía reconocerlo y el refuerzo jamás se activaba. Se actualizó
-  tanto en `ai.creatorJids` como en `allowedJids`. Se borró además `9000000013@s.whatsapp.net`
+  tanto en `ai.creatorJids` como en `allowedJids`. Se borró además `1234567890@s.whatsapp.net`
   de `allowedJids`: era una versión incompleta del mismo número (le faltaban las cifras `29`).
 
 ### Archivos
@@ -1070,7 +1070,7 @@ Limpiar toda la memoria de la IA (historial de chats contaminado) y dejar el bot
   (borra historial + resetea evil/paused + re-apunta el creador a `config.ai.creatorName` /
   `creatorJids`).
 - `scripts/reset-memory.mjs` + npm script `reset:memory` -> ejecuta el reset.
-- Creador final: Alex (`900000000007@s.whatsapp.net`), rol `creador/owner del bot`.
+- Creador final: Alex (`1234567890@s.whatsapp.net`), rol `creador/owner del bot`.
 
 ### Archivos
 
@@ -1114,7 +1114,7 @@ el modelo volvía a elegir la misma apertura social.
 
 - `npm test` pasa.
 - Las variantes reales observadas (`¿Qué onda, Alex! ¿Qué se arma hoy o qué?`,
-  `¿Qué tal, Alex Ángel? ¿Todo bien o qué show?`, etc.) se reducen a `Hola.` para saludo simple.
+  `¿Qué tal, Alex? ¿Todo bien o qué show?`, etc.) se reducen a `Hola.` para saludo simple.
 - `.ia` real con `hola` respondió `Hola` (sin apertura canned); la salvaguarda se prueba por separado
   contra las salidas canned observadas.
 
@@ -1152,7 +1152,7 @@ Modificados: `config.js`, `commands/ia.js`, `utils/style.js`, `test/canned-greet
 ### Verificación
 
 - `npm test` → 35 tests pasan.
-- `finalizeReply("¿Qué tal, Alex Ángel? ¿Todo bien o qué show?", {question:"hola"})` → `hola`.
+- `finalizeReply("¿Qué tal, Alex? ¿Todo bien o qué show?", {question:"hola"})` → `hola`.
 - `finalizeReply("¿Qué tal estuvo la reunión de ayer?", {question:"hola"})` no se toca (no es canned).
 - `finalizeReply("¿Qué onda? pásame el sticker", ...)` → `pásame el sticker`.
 

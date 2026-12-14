@@ -409,7 +409,7 @@ export function mp3ErrorMessage(error) {
   if (error?.code === 'EMPTY_OUTPUT') return 'El audio salió vacío. Prueba con otro video o audio.'
   if (error?.code === 'TIMEOUT') return 'La conversión tardó demasiado. Prueba con un video más corto.'
   if (error?.code === 'SPAWN_FAILED') {
-    return 'No encuentro FFmpeg en el servidor, así que no puedo convertir el audio. Avisa a Alex.'
+    return 'No encuentro FFmpeg en el servidor, así que no puedo convertir el audio. Avisa al creador.'
   }
   return 'No pude extraer el audio. Prueba con otro archivo.'
 }

@@ -17,7 +17,7 @@ function quotingMessage(quotedMessage, text = '.mp3') {
   return {
     extendedTextMessage: {
       text,
-      contextInfo: { stanzaId: 'citado', participant: '900000000009@s.whatsapp.net', quotedMessage },
+      contextInfo: { stanzaId: 'citado', participant: '333333333333@s.whatsapp.net', quotedMessage },
     },
   }
 }
@@ -176,7 +176,7 @@ test('resolveMp3Media: usa el mensaje original por stanzaId aunque la cita venga
     key: {
       remoteJid: 'grupo@g.us',
       id: 'MSG_ORIG_1',
-      participant: '900000000009@s.whatsapp.net',
+      participant: '333333333333@s.whatsapp.net',
     },
     message: {
       stickerMessage: {
@@ -191,7 +191,7 @@ test('resolveMp3Media: usa el mensaje original por stanzaId aunque la cita venga
   const quoted = quotingMessage({
     stickerMessage: { url: 'https://mmg.whatsapp.net/sticker', mimetype: 'image/webp', isAnimated: true },
   })
-  quoted.key = { remoteJid: 'grupo@g.us', id: 'cita-msg', participant: '900000000009@s.whatsapp.net' }
+  quoted.key = { remoteJid: 'grupo@g.us', id: 'cita-msg', participant: '333333333333@s.whatsapp.net' }
   quoted.extendedTextMessage.contextInfo.stanzaId = 'MSG_ORIG_1'
 
   const media = resolveMp3Media(quoted)
@@ -295,7 +295,7 @@ test('extractEmbeddedStickerAudio: un WebP sin audio devuelve null', () => {
 test('flujo pendiente: .mp3 sin cita arma la espera y el sticker siguiente la consume', async () => {
   const key = {
     remoteJid: `grupo-pendiente-${Date.now()}@g.us`,
-    participant: '900000000009@s.whatsapp.net',
+    participant: '333333333333@s.whatsapp.net',
   }
   const replies = []
   const first = {

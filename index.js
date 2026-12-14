@@ -1,3 +1,4 @@
+import './utils/env.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -38,13 +39,6 @@ import { startPanel, stopPanel } from './web/server.js'
 
 const logger = pino({ level: config.logLevel })
 const qrFile = path.join(config.paths.root, 'qr.png')
-
-if (typeof process.loadEnvFile === 'function') {
-  try {
-    process.loadEnvFile(path.join(config.paths.root, '.env'))
-  } catch {
-  }
-}
 
 for (const dir of [config.paths.auth, config.paths.temp, config.paths.stickers]) {
   fs.mkdirSync(dir, { recursive: true })

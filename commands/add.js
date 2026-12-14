@@ -259,7 +259,7 @@ export async function executePendingAdd(sock, message, action, reply) {
 
 export default {
   name: 'add',
-  usage: '@pixelbot agrega a 573001234567 o @persona',
+  usage: '@pixelbot agrega a +00 000 000 0000 o @persona',
   description:
     'Agrega una persona al grupo. Solo si quien lo pide es admin del grupo y el bot es admin. ' +
     'Args: numero con codigo de pais, JID telefono, @mencion si ya esta en el grupo, o nombre si coincide con un miembro. ' +

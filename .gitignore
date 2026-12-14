@@ -15,6 +15,7 @@ env.txt
 /auth_info*
 /session*
 *.credentials.json
+.wwebjs_auth/
 
 # Datos en tiempo real: SQLite, memoria, estado aprendido
 /data/
@@ -38,3 +39,6 @@ qr.png
 *.tmp-*
 Thumbs.db
 .DS_Store
+
+# Auditoria interna de seguridad (no publicar)
+AUDITORIA.md

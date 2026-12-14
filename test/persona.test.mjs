@@ -18,7 +18,7 @@ test('detecta saludos simples aunque vengan con prefijo de nombre', () => {
 })
 
 test('reconoce respuestas canned y recorta su apertura', () => {
-  const reply = '¿Qué tal, Alex Ángel? ¿Todo bien o qué show?'
+  const reply = '¿Qué tal, Alex? ¿Todo bien o qué show?'
   assert.equal(isCannedReply(reply), true)
   assert.equal(stripCannedOpening(reply), '')
   assert.equal(stripCannedOpening('¿Qué onda? pásame el sticker del perro'), 'pásame el sticker del perro')

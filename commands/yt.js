@@ -125,12 +125,12 @@ export async function executePendingYt(sock, message, action, reply) {
     }
 
     if (error.code === 'ENOENT' || /\bspawn\b.*\bENOENT\b/i.test(error.message)) {
-      await reply('El descargador de música no está disponible en el servidor. Avisa a Alex.')
+      await reply('El descargador de música no está disponible en el servidor. Avisa al creador.')
       return
     }
 
     if (/\bffmpeg\b/i.test(error.message) && /\b(not found|no such|no instalado)\b/i.test(error.message)) {
-      await reply('Falta ffmpeg en el servidor para convertir el audio. Avisa a Alex.')
+      await reply('Falta ffmpeg en el servidor para convertir el audio. Avisa al creador.')
       return
     }
 

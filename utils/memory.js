@@ -175,7 +175,7 @@ export function resetMemory() {
   setEvilMode(false)
   setPaused(false)
   const ai = config.ai || {}
-  const creatorName = ai.creatorName || 'Alex'
+  const creatorName = ai.creatorName || 'Creador'
   const creatorJid = (Array.isArray(ai.creatorJids) && ai.creatorJids[0]) || ai.creatorJid || ''
   setCreator({
     name: creatorName,

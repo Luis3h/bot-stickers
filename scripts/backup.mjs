@@ -23,6 +23,40 @@ function label(source) {
   return path.relative(ROOT, source) || source
 }
 
+function isInside(parent, target) {
+  const rel = path.relative(path.resolve(parent), path.resolve(target))
+  return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel))
+}
+
+// Los backups copian auth/, .env y la base de datos. Si la carpeta de copias
+// esta dentro del proyecto o dentro de OneDrive, esas credenciales se
+// sincronizan a la nube, que es justo lo que hay que evitar.
+// Devuelve '' si la ruta es segura o el motivo del problema.
+export function backupDirProblem(root, backups) {
+  if (isInside(root, backups)) return 'dentro del proyecto'
+
+  const parts = path.resolve(backups).split(/[\\/]+/)
+  if (parts.some((part) => /^onedrive(?: - .+)?$/i.test(part))) return 'dentro de OneDrive'
+
+  return ''
+}
+
+export function assertSafeBackupDir() {
+  const problem = backupDirProblem(ROOT, BACKUPS)
+  if (problem === 'dentro del proyecto') {
+    throw new Error(
+      `La carpeta de backups (${BACKUPS}) esta dentro del proyecto. ` +
+        'Configura una ruta local fuera del proyecto y de OneDrive (por ejemplo %LOCALAPPDATA%\\pixelbot\\backups).',
+    )
+  }
+
+  if (problem) {
+    throw new Error(
+      `La carpeta de backups (${BACKUPS}) parece estar ${problem}. Usa una ruta local fuera de la nube.`,
+    )
+  }
+}
+
 // Nunca copiar backups/ ni node_modules/, aunque aparezcan dentro de data/.
 function dataFilter(source) {
   const absolute = path.resolve(source)
@@ -77,10 +111,12 @@ function prune(keep) {
 }
 
 export async function runBackup() {
+  assertSafeBackupDir()
+
   fs.mkdirSync(BACKUPS, { recursive: true })
   const dir = path.join(BACKUPS, stamp())
   fs.mkdirSync(dir, { recursive: true })
-  log(`inicio -> ${label(dir)}`)
+  log(`inicio -> ${dir}`)
 
   const copied = []
   for (const item of ['auth', 'data', 'config.js', '.env', 'qr.png']) {
@@ -95,10 +131,10 @@ export async function runBackup() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    log(`resultado: ${JSON.stringify(runBackup())}`)
-  } catch (error) {
-    log(`ERROR: ${error.stack || error.message}`)
-    process.exitCode = 1
-  }
+  runBackup()
+    .then((result) => log(`resultado: ${JSON.stringify(result)}`))
+    .catch((error) => {
+      log(`ERROR: ${error.stack || error.message}`)
+      process.exitCode = 1
+    })
 }

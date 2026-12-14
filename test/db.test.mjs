@@ -47,7 +47,7 @@ test('kvSet / kvGet con booleanos y objetos', () => {
 
 test('member_stats + statsSnapshot', () => {
   const chat = '123@g.us'
-  const jid = '573000000000@s.whatsapp.net'
+  const jid = '444444444444@s.whatsapp.net'
   const now = new Date().toISOString()
 
   db.prepare(
