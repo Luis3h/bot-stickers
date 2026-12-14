@@ -87,6 +87,12 @@ El archivo principal de configuración es `config.js`. Las principales opciones 
 
 Ver `config.js` para la configuración completa con todos los valores y defaults. Los JIDs de acceso y del creador se configuran en `.env` (`ALLOWED_JIDS`, `ONLY_GROUP_JID`, `CREATOR_JIDS`, `CREATOR_NAME`).
 
+## 🎨 Estilos de `.qr`
+
+23 estilos listos para usar: el clásico con marco azul noche y 22 diseños full-bleed (Instagram, neón, circular, líquido, degradado, foto, azul, verde, insignia, memphis, 3D, app, mosaico, hexágonos, visor, cyber, oro, punteado, mancha, sombra, tech y bicolor).
+
+![Showcase de los 23 estilos de .qr](assets/qr-styles-showcase.png)
+
 ## 📝 Comandos Disponibles
 
 El bot responde a comandos prefijados con `.` y a la IA mencionando `@pixelbot`. Los comandos con alias aceptan cualquiera de sus nombres. `.help` muestra esta misma lista dentro de WhatsApp.
