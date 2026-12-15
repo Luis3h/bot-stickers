@@ -30,10 +30,11 @@ Hice este bot porque lo necesitaba. Las ideas y las pruebas son mías, y me apoy
 
 ## 🔄 Fases y Cambios Recientes
 
-El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (38 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
+El proyecto ha evolucionado a través de numerosas fases. El historial completo de cambios (39 fases y correcciones desde el inicio del proyecto, con la fecha de cada una) está en [PLAN.md](PLAN.md).
 
 **Algunos hitos recientes:**
 
+- **Fase 39 (2026-12-14):** `.write` estrena 6 estilos Brat (`blanco`, `verde`, `remix`, `tachado`, `sweat` y `colores` animado), Auto-Fit de 210px a 26px y emojis a color (Twemoji con fallback al sistema)
 - **Fase 38 (2026-12-14):** `.qr` estrena clásico con marco azul noche (`#243442` sobre `#EBF0F5`) y nueve estilos nuevos (`hexagono`, `visor`, `cyber`, `oro`, `punteado`, `mancha`, `sombra`, `tech`, `bicolor`) con corrección Q y matriz de al menos el 55% del área visible; los 13 estilos anteriores (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`) migran al mismo esquema full-bleed
 - **Fase 37 (2026-12-14):** `.qr` con QR clásico por defecto y tarjetas SVG de 900x900 para los diseños modernos (`ig`, `neon`, `circular`, `liquid`, `degradado`, `foto`, `azul`, `verde`, `badge`, `memphis`, `3d`, `app`, `mosaic`), logo central, paletas por red social y salida sticker *(esquema reemplazado por el full-bleed de la Fase 38)*
 - **Fase 35 (2026-12-11):** `.ss` detecta videos que repiten el mismo tramo y codifica solo la intro + un ciclo conservando todo el audio
@@ -92,6 +93,23 @@ Ver `config.js` para la configuración completa con todos los valores y defaults
 23 estilos listos para usar: el clásico con marco azul noche y 22 diseños full-bleed (Instagram, neón, circular, líquido, degradado, foto, azul, verde, insignia, memphis, 3D, app, mosaico, hexágonos, visor, cyber, oro, punteado, mancha, sombra, tech y bicolor).
 
 ![Showcase de los 23 estilos de .qr](assets/qr-styles-showcase.png)
+
+## ✍️ Estilos de `.write`
+
+6 estilos Brat para stickers de texto. Se elige por número o nombre y el texto va después.
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/write-styles/01-blanco.png" width="160" alt="Estilo blanco"><br><strong>1. Blanco</strong><br><code>.write 1 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/02-verde.png" width="160" alt="Estilo verde"><br><strong>2. Verde</strong><br><code>.write 2 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/03-remix.png" width="160" alt="Estilo remix"><br><strong>3. Remix</strong><br><code>.write 3 Hola PixelBot</code></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/write-styles/04-tachado.png" width="160" alt="Estilo tachado"><br><strong>4. Tachado</strong><br><code>.write 4 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/05-sweat.png" width="160" alt="Estilo sweat"><br><strong>5. Sweat</strong><br><code>.write 5 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/06-colores.webp" width="160" alt="Estilo colores animado"><br><strong>6. Colores</strong><br><code>.write 6 Hola PixelBot</code></td>
+  </tr>
+</table>
 
 ## 📝 Comandos Disponibles
 
@@ -173,7 +191,7 @@ El bot responde a comandos prefijados con `.` y a la IA mencionando `@pixelbot`.
 
 La IA puede reenviar mensajes, votar en encuestas y, cuando el creador la menciona directamente, usar herramientas de PC (`pc_listar`, `pc_leer`, `pc_buscar`, `pc_editar`, `pc_escribir`) limitadas al proyecto `bot-stickers`.
 
-Ver `PLAN.md` para el historial completo de cambios (38 fases documentadas).
+Ver `PLAN.md` para el historial completo de cambios (39 fases documentadas).
 
 ## 🏗️ Arquitectura
 
