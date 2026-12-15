@@ -4,7 +4,7 @@ Bot personal de WhatsApp para crear stickers, descargar videos y música, y juga
 
 ## 📦 Version
 
-**3.6.0** - Ver `package.json` para detalles de dependencias.
+**3.7.0** - Ver `package.json` para detalles de dependencias.
 
 > **Nota:** El registro detallado de cambios se encuentra en `PLAN.md`, que documenta todas las fases y correcciones implementadas desde el inicio del proyecto.
 

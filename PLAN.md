@@ -1545,3 +1545,47 @@ era plano y la corrección `H` limitaba la capacidad.
 - `npm test` -> 238 tests pasan.
 - Cada estilo full-bleed conserva los tres ojos y la matriz ocupa entre 55% y
   65% del área visible.
+
+## 39. `.write`: estilos Brat, Auto-Fit y emojis a color
+
+Fecha: 2026-12-14
+
+Versión: 3.7.0
+
+### Problema
+
+`.write` solo dibujaba texto negro sobre fondo blanco con un layout pensado para
+una única estética. Faltaban estilos, un ajuste de tamaño que sirviera tanto para
+palabras cortas como para frases largas y un render de emojis que conservara el
+color. Este cambio reemplaza el comportamiento descrito en la Fase 3.
+
+### Decisión
+
+- **Seis estilos.** `1` blanco, `2` verde `#8ACE00`, `3` remix espejado, `4`
+  tachado con garabato, `5` sweat (`#0095F6` + `#FF1E1E`) y `6` colores animado
+  en WebP.
+- **Parseo.** Número o alias, con `--` opcional y estilo 1 por defecto. Si solo
+  mandan el estilo se pide el texto; `.write`, `--help` o `ayuda` muestran el
+  menú de instrucciones.
+- **Auto-Fit.** De `210px` a `26px` en pasos de `2px`, padding de `28px`,
+  envoltura por palabras y bloque centrado verticalmente. Las líneas intermedias
+  con 2+ palabras se justifican; la última y las de una sola palabra se centran.
+- **Tipografía.** `Arial, Helvetica, Liberation Sans, sans-serif` con
+  `font-weight="500"`, sin compresión horizontal ni desenfoque. Se respeta el
+  texto tal como lo escribe el usuario.
+- **Emojis.** Se segmentan por grafema y se insertan como `<image>` PNG dentro
+  del SVG. Se intenta Twemoji por codepoint con caché en memoria y, si no hay
+  red, se usa la fuente de emojis a color del sistema.
+- **Animación.** El estilo 6 genera cinco frames y los une con `ffmpeg` a 5 fps
+  (`-loop 0`), con escalera de calidad y límite de 500 KB.
+
+### Archivos
+
+- `commands/write.js`, `utils/emoji.js`, `config.js`, `commands/help.js`,
+  `README.md`, `test/write.test.mjs` y `assets/write-styles/`.
+
+### Verificación
+
+- `npm test` -> 261 tests pasan.
+- Las previsualizaciones de los seis estilos quedaron en
+  `assets/write-styles/`.
