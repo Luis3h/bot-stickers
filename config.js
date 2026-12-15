@@ -234,14 +234,6 @@ export default {
       ],
     },
 
-    // Respuestas sin mencion (modo dinamico). Aprende siempre; aqui controla cuando habla solo.
-    autonomous: {
-      enabled: true,
-      chance: 0.2,
-      minChars: 6,
-      cooldownMs: 60000,
-      replyToBotAlways: true,
-    },
   },
 
   paths: {
