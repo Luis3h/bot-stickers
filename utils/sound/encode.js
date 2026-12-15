@@ -39,12 +39,6 @@ import {
 } from './constants.js'
 import { codedError, runFfmpeg } from './media.js'
 
-function fpsFromRate(rate) {
-  const [num, den] = String(rate || '').split('/').map(Number)
-  if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) return 0
-  return num / den
-}
-
 // No inventamos fotogramas: si el video ya viene a 12 fps, codificarlo a 15 solo
 // duplicaria frames y gastaria peso. El techo depende de la duracion; el piso, 10.
 function maxStickerFps(duration = 0) {

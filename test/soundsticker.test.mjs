@@ -166,3 +166,20 @@ test('sticker normal: sigue decodificando igual y sin audio inventado', () => {
   assert.equal(decoded.stickerMessage?.audioMessage, undefined)
   assert.equal(soundStickerAudioBytes(proto.Message.encode(plain).finish()), null)
 })
+
+test('probe lee los fps del video para que .ss no falle', async () => {
+  const { probe } = await import('../utils/sound/media.js')
+  const fakeFfprobe = async () => ({
+    stdout: JSON.stringify({
+      format: { duration: '3.5' },
+      streams: [{ codec_type: 'video', avg_frame_rate: '30/1' }],
+    }),
+  })
+
+  const info = await probe('video.mp4', fakeFfprobe)
+
+  assert.equal(info.duration, 3.5)
+  assert.equal(info.hasVideo, true)
+  assert.equal(info.hasAudio, false)
+  assert.equal(info.fps, 30)
+})

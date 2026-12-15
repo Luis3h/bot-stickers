@@ -57,8 +57,14 @@ async function runFfprobe(args, timeout = 30000) {
   })
 }
 
-export async function probe(filePath) {
-  const { stdout } = await runFfprobe([
+function fpsFromRate(rate) {
+  const [num, den] = String(rate || '').split('/').map(Number)
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) return 0
+  return num / den
+}
+
+export async function probe(filePath, run = runFfprobe) {
+  const { stdout } = await run([
     '-v',
     'error',
     '-show_entries',
