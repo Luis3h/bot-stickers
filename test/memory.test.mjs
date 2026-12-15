@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
+import config from '../config.js'
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pixelbot-memory-test-'))
 const dbFile = path.join(tmpDir, 'test.sqlite')
@@ -58,6 +59,30 @@ test('cambiar de modo corta las respuestas del bot anteriores al cambio', () => 
   // Los mensajes de los usuarios se conservan para no perder el hilo.
   assert.ok(history.includes('hola'))
   assert.ok(history.includes('ya?'))
+})
+
+test('pruneChats no borra todo el historial reciente cuando otras tablas superan maxBytes', () => {
+  const original = config.ai.memoryMaxBytes
+
+  try {
+    // Otra tabla ocupa mas que el limite por si sola.
+    db.prepare('INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)').run(
+      'prune-filler',
+      'x'.repeat(512 * 1024),
+    )
+    db.pragma('wal_checkpoint(TRUNCATE)')
+
+    pushTurn('viejo-prune@test', 'hola viejo', 'respuesta vieja')
+    pushTurn('reciente-prune@test', 'hola reciente', 'respuesta reciente')
+
+    config.ai.memoryMaxBytes = 64 * 1024
+    // El push dispara pruneChats con el limite chico.
+    pushTurn('reciente-prune@test', 'ultimo', 'ultima respuesta')
+
+    assert.equal(getChatHistory('reciente-prune@test').length, 4)
+  } finally {
+    config.ai.memoryMaxBytes = original
+  }
 })
 
 test('offEvil apaga el modo y la IA deja de inyectar el prompt Evil', async () => {

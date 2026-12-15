@@ -25,6 +25,16 @@ function dbFileSize() {
   }
 }
 
+// Espacio realmente ocupado por la base: paginas en uso (sin las que estan en la
+// lista libre). El tamano del archivo no sirve porque un DELETE no lo reduce.
+function dbUsedBytes() {
+  const db = getDb()
+  const pageCount = Number(db.pragma('page_count', { simple: true })) || 0
+  const freePages = Number(db.pragma('freelist_count', { simple: true })) || 0
+  const pageSize = Number(db.pragma('page_size', { simple: true })) || 0
+  return Math.max(0, pageCount - freePages) * pageSize
+}
+
 function pruneHistory(jid) {
   const db = getDb()
   const { maxTurns, maxChars } = memoryLimits()
@@ -55,21 +65,29 @@ function pruneHistory(jid) {
 function pruneChats() {
   const db = getDb()
   const { maxChats, maxBytes } = memoryLimits()
-
-  const chats = db
-    .prepare(
-      'SELECT jid, MAX(created_at) AS updated_at FROM chat_history GROUP BY jid ORDER BY updated_at ASC',
-    )
-    .all()
+  const oldestChats = () =>
+    db
+      .prepare(
+        'SELECT jid, MAX(created_at) AS updated_at FROM chat_history GROUP BY jid ORDER BY updated_at ASC',
+      )
+      .all()
 
   const remove = (jid) => db.prepare('DELETE FROM chat_history WHERE jid = ?').run(jid)
 
+  let chats = oldestChats()
   const excess = chats.length - Math.max(0, maxChats)
   for (let i = 0; i < excess; i += 1) remove(chats[i].jid)
 
-  for (const chat of chats) {
-    if (dbFileSize() <= maxBytes) break
-    remove(chat.jid)
+  chats = oldestChats()
+  // Nunca se borra el chat mas reciente por presupuesto: si otras tablas ya
+  // superan el limite, borrar historial no baja el uso y se perderia todo.
+  for (let i = 0; i < chats.length - 1; i += 1) {
+    if (dbUsedBytes() <= maxBytes) break
+
+    const before = dbUsedBytes()
+    remove(chats[i].jid)
+    // Un DELETE que no libera paginas no reduce el uso: seguir solo perderia historial.
+    if (dbUsedBytes() >= before) break
   }
 }
 
