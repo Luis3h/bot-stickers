@@ -199,7 +199,7 @@ export default {
     memoryTurns: 10000,
     historyMaxChars: 50000,
     memoryMaxChats: 1000,
-    memoryMaxBytes: 10 * 1024 * 1024 * 1024,
+    memoryMaxBytes: 300 * 1024 * 1024,
     maxInputChars: 2000,
     maxCompletionTokens: 300,
     maxReplyChars: 600,

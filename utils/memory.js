@@ -13,7 +13,7 @@ function memoryLimits() {
     maxTurns: Number.isFinite(Number(ai.memoryTurns)) ? Number(ai.memoryTurns) : 10000,
     maxChars: Number(ai.historyMaxChars) || 50000,
     maxChats: Number(ai.memoryMaxChats) || 1000,
-    maxBytes: Number(ai.memoryMaxBytes) || 10 * 1024 * 1024 * 1024, // 10GB
+    maxBytes: Number(ai.memoryMaxBytes) || 300 * 1024 * 1024, // 300MB
   }
 }
 
