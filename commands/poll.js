@@ -75,7 +75,7 @@ export default {
     const sentMsg =
       typeof ctx.send === 'function'
         ? await ctx.send(content)
-        : await ctx.sock?.sendMessage?.(ctx.jid, content)
+        : await ctx.sock?.sendMessage?.(ctx.jid, content, { quoted: ctx.message })
 
     const messageId = sentMsg?.key?.id
     const captured = !messageId || String(messageId).startsWith('captured-')

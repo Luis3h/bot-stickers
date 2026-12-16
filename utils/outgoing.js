@@ -31,3 +31,17 @@ export async function sendTracked(sock, jid, content, options = {}) {
   rememberSent(message)
   return message
 }
+
+// Envío central de respuestas: siempre cita el mensaje que pidió la acción.
+// Se cita el mensaje del comando (`message`), no el que el usuario citó: si
+// alguien hace .s sobre una foto, la respuesta cita el .s y no la foto.
+export function responder(sock, message, content, options = {}) {
+  const jid = message?.key?.remoteJid
+  if (!jid) throw new Error('responder: no sé a qué chat responder.')
+
+  // Un mensaje sin contenido (por ejemplo, el falso mensaje del panel web) no
+  // se puede citar: Baileys necesita su `message` para armar el contextInfo.
+  const canQuote = Boolean(message.message && Object.keys(message.message).length)
+
+  return sendTracked(sock, jid, content, canQuote ? { ...options, quoted: message } : options)
+}

@@ -1,7 +1,7 @@
 import { kvGet, kvSet } from './db.js'
 import { getMentionedJids } from './media.js'
 import { senderJid } from './roles.js'
-import { sendTracked } from './outgoing.js'
+import { responder } from './outgoing.js'
 
 const KEY = 'afk_state_v1'
 
@@ -105,11 +105,10 @@ export async function handleAfk(sock, message, text) {
   if (prev && !isAfkCommand) {
     clearAfk(jid, sender)
     cleared = true
-    await sendTracked(
+    await responder(
       sock,
-      jid,
+      message,
       { text: `Bienvenido de vuelta, ${prev.name}. Ya no estás AFK (duraste ${formatSince(prev.since)}).` },
-      { quoted: message },
     ).catch(() => {})
   }
 
@@ -129,7 +128,7 @@ export async function handleAfk(sock, message, text) {
   if (!notify.length) return { cleared, notified: false }
 
   const lines = notify.map((entry) => `• ${entry.name} está AFK: ${entry.reason} (${formatSince(entry.since)})`)
-  await sendTracked(sock, jid, { text: lines.join('\n') }, { quoted: message }).catch(() => {})
+  await responder(sock, message, { text: lines.join('\n') }).catch(() => {})
   return { cleared, notified: true }
 }
 

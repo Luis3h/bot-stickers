@@ -1,9 +1,15 @@
 import sharp from 'sharp'
 import { isSmallTalkRequest } from '../utils/intent.js'
-import { downloadYtMusicAudio, fetchYtMusicSong, formatDuration, MAX_AUDIO_BYTES } from '../utils/ytmusic.js'
-import { sendTracked } from '../utils/outgoing.js'
+import { downloadYtMusicAudio, extractYoutubeVideoId, fetchYtMusicSong, formatDuration, MAX_AUDIO_BYTES } from '../utils/ytmusic.js'
+import { responder } from '../utils/outgoing.js'
 import { senderJid } from '../utils/roles.js'
-import { clearPendingAction, setPendingAction } from './kick.js'
+import {
+  beginSongRequest,
+  clearPendingAction,
+  finishSongRequest,
+  isSongRequestCurrent,
+  setPendingAction,
+} from './kick.js'
 
 export function songCaption(song) {
   const lines = [
@@ -67,19 +73,18 @@ async function sendSongCard(sock, message, song, cover) {
 
   try {
     if (coverJpeg) {
-      return await sendTracked(
-        sock,
-        jid,
-        { image: coverJpeg, caption, mimetype: 'image/jpeg' },
-        { quoted: message },
-      )
+      return await responder(sock, message, {
+        image: coverJpeg,
+        caption,
+        mimetype: 'image/jpeg',
+      })
     }
-    return await sendTracked(sock, jid, { text: caption }, { quoted: message })
+    return await responder(sock, message, { text: caption })
   } catch (error) {
     console.log(`[WARN] No pude enviar la portada de .yt: ${error.message}`)
 
     try {
-      return await sendTracked(sock, jid, { text: caption }, { quoted: message })
+      return await responder(sock, message, { text: caption })
     } catch (fallbackError) {
       console.log(`[ERROR] No pude enviar la info de .yt: ${fallbackError.message}`)
       return null
@@ -87,8 +92,52 @@ async function sendSongCard(sock, message, song, cover) {
   }
 }
 
+// Respaldo: aunque dos confirmaciones lleguen casi a la vez, el mismo video no
+// se descarga dos veces para el mismo usuario en el mismo chat. La clave incluye
+// chat y usuario, así que no bloquea a otros miembros del grupo.
+const activeDownloads = new Set()
+
+export function claimYtDownload(jid, sender, videoId) {
+  const id = String(videoId || '').trim()
+  if (!id) return ''
+
+  const key = `${jid}:${sender}:${id}`
+  if (activeDownloads.has(key)) return null
+
+  activeDownloads.add(key)
+  return key
+}
+
+export function releaseYtDownload(key) {
+  if (key) activeDownloads.delete(key)
+}
+
 // Segundo paso: solo aqui se descarga el audio, despues del "sí" del usuario.
 export async function executePendingYt(sock, message, action, reply) {
+  const jid = message?.key?.remoteJid
+  if (!jid) return
+
+  if (!action?.url) {
+    await downloadAndSendYt(sock, message, action, reply)
+    return
+  }
+
+  const videoId = action.song?.id || extractYoutubeVideoId(action.url) || action.url
+  const downloadKey = claimYtDownload(jid, senderJid(message), videoId)
+
+  if (downloadKey === null) {
+    await reply('⏳ Ya estoy descargando esa canción para ti. Espera un momento.')
+    return
+  }
+
+  try {
+    await downloadAndSendYt(sock, message, action, reply)
+  } finally {
+    releaseYtDownload(downloadKey)
+  }
+}
+
+async function downloadAndSendYt(sock, message, action, reply) {
   const jid = message?.key?.remoteJid
   if (!jid) return
 
@@ -147,23 +196,18 @@ export async function executePendingYt(sock, message, action, reply) {
   }
 
   try {
-    await sendTracked(sock, jid, content, { quoted: message })
+    await responder(sock, message, content)
   } catch (error) {
     console.log(`[ERROR] Descargue el audio .yt pero no pude enviarlo: ${error.message}`)
 
     // Si WhatsApp rechaza el audio (p. ej. por tamaño o por el cliente), se
     // intenta como documento para no perder la cancion ya descargada.
     try {
-      await sendTracked(
-        sock,
-        jid,
-        {
-          document: audio,
-          mimetype: 'audio/mpeg',
-          fileName: `${song.title || 'cancion'}.mp3`,
-        },
-        { quoted: message },
-      )
+      await responder(sock, message, {
+        document: audio,
+        mimetype: 'audio/mpeg',
+        fileName: `${song.title || 'cancion'}.mp3`,
+      })
       await reply('✅ Listo, te lo mandé como archivo porque WhatsApp no dejó enviarlo como audio.')
     } catch (documentError) {
       console.log(`[ERROR] Tampoco pude enviar el audio .yt como archivo: ${documentError.message}`)
@@ -216,42 +260,56 @@ export default {
       return
     }
 
-    let result
+    const info = { jid: ctx.jid, sender: senderJid(ctx.message) }
+    // Generación de esta búsqueda: si llega otra petición del mismo usuario, la
+    // vieja deja de ser válida aunque termine después.
+    const generation = beginSongRequest(info)
+
     try {
-      // Primer paso: solo metadata y portada. Aun no se baja ningun audio.
-      result = await fetchYtMusicSong(query)
-    } catch (error) {
-      if (error.code === 'NO_RESULTS') {
-        await ctx.reply(`No encontre musica en YouTube Music para "${query}".`)
+      let result
+      try {
+        // Primer paso: solo metadata y portada. Aun no se baja ningun audio.
+        result = await fetchYtMusicSong(query)
+      } catch (error) {
+        if (!isSongRequestCurrent(info, generation)) return
+
+        if (error.code === 'NO_RESULTS') {
+          await ctx.reply(`No encontre musica en YouTube Music para "${query}".`)
+          return
+        }
+
+        console.log(`[ERROR] No pude buscar la musica de YouTube Music: ${error.message}`)
+        await ctx.reply('No pude buscar la cancion. Revisa el nombre o actualiza yt-dlp con "yt-dlp -U".')
         return
       }
 
-      console.log(`[ERROR] No pude buscar la musica de YouTube Music: ${error.message}`)
-      await ctx.reply('No pude buscar la cancion. Revisa el nombre o actualiza yt-dlp con "yt-dlp -U".')
-      return
+      if (!isSongRequestCurrent(info, generation)) return
+
+      const { song, cover, url } = result
+      const sent = await sendSongCard(ctx.sock, ctx.message, song, cover)
+
+      if (!sent) {
+        if (!isSongRequestCurrent(info, generation)) return
+        clearPendingAction(info)
+        await ctx.reply('No pude enviar la información de la canción. Intenta de nuevo.')
+        return
+      }
+
+      // Se guarda el id de la tarjeta para reconocer el "sí" aunque el usuario la
+      // responda sin mencionar al bot. La cancion se mantiene mas tiempo que una
+      // expulsion porque el usuario puede tardar en decidir.
+      setPendingAction(info, {
+        type: 'yt',
+        query,
+        song,
+        cover,
+        url,
+        cardId: sent?.key?.id || null,
+        generation,
+        ttlMs: 15 * 60 * 1000,
+      })
+    } finally {
+      finishSongRequest(info, generation)
     }
-
-    const { song, cover, url } = result
-    const info = { jid: ctx.jid, sender: senderJid(ctx.message) }
-
-    const sent = await sendSongCard(ctx.sock, ctx.message, song, cover)
-    if (!sent) {
-      clearPendingAction(info)
-      await ctx.reply('No pude enviar la información de la canción. Intenta de nuevo.')
-      return
-    }
-
-    // Se guarda el id de la tarjeta para reconocer el "sí" aunque el usuario la
-    // responda sin mencionar al bot. La cancion se mantiene mas tiempo que una
-    // expulsion porque el usuario puede tardar en decidir.
-    setPendingAction(info, {
-      type: 'yt',
-      query,
-      song,
-      cover,
-      url,
-      cardId: sent?.key?.id || null,
-      ttlMs: 15 * 60 * 1000,
-    })
   },
 }

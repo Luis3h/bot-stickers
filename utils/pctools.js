@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import config from '../config.js'
-import { sendTracked } from './outgoing.js'
+import { responder } from './outgoing.js'
 import { isCreatorMessage } from './roles.js'
 
 const pending = new Map()
@@ -297,7 +297,7 @@ export async function handlePcPendingReply(sock, message, text) {
 
   pending.delete(key)
   if (answer === 'no') {
-    await sendTracked(sock, message.key.remoteJid, { text: 'Cancelado; no se aplico ningun cambio.' }, { quoted: message })
+    await responder(sock, message, { text: 'Cancelado; no se aplico ningun cambio.' })
     return true
   }
 
@@ -308,6 +308,6 @@ export async function handlePcPendingReply(sock, message, text) {
   else if (action.kind === 'write') result = await applyWrite(action)
   else result = denied('Accion pendiente invalida.')
 
-  await sendTracked(sock, message.key.remoteJid, { text: result.output || 'Listo.' }, { quoted: message })
+  await responder(sock, message, { text: result.output || 'Listo.' })
   return true
 }

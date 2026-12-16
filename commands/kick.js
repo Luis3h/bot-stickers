@@ -1,7 +1,7 @@
 import { getContentType, normalizeMessageContent } from '@whiskeysockets/baileys'
 import config from '../config.js'
 import { hasStickerIntent } from '../utils/intent.js'
-import { isOwnSent, sendTracked } from '../utils/outgoing.js'
+import { isOwnSent, responder } from '../utils/outgoing.js'
 import {
   botJids,
   findParticipant,
@@ -42,6 +42,7 @@ const SONG_CHANGE_PHRASES = new Set([
 ])
 
 const pending = new Map()
+const songRequests = new Map()
 const removals = new Map()
 
 function normalizeWord(text) {
@@ -322,18 +323,50 @@ function pendingFor(info) {
   return pending.get(pendingKey(info))
 }
 
+// Cada búsqueda de canción recibe un número de generación. Una búsqueda nueva
+// invalida la anterior de ese chat y usuario: si la vieja termina después, ya no
+// puede publicar su tarjeta ni pisar la nueva.
+export function beginSongRequest(info) {
+  const key = pendingKey(info)
+  const generation = (songRequests.get(key)?.generation || 0) + 1
+  songRequests.set(key, { generation })
+
+  if (pending.get(key)?.type === 'yt') pending.delete(key)
+  return generation
+}
+
+export function isSongRequestCurrent(info, generation) {
+  return songRequests.get(pendingKey(info))?.generation === generation
+}
+
+export function isSongRequestInFlight(info) {
+  return songRequests.has(pendingKey(info))
+}
+
+export function finishSongRequest(info, generation) {
+  const key = pendingKey(info)
+  if (songRequests.get(key)?.generation === generation) songRequests.delete(key)
+}
+
 export function setPendingAction(info, action) {
   const fallbackTtl = Math.max(15000, Number(config.moderation?.confirmTtlMs) || 90000)
   // Algunas acciones (la tarjeta de .yt) duran mas que una expulsion normal.
   const ttl = Math.max(15000, Number(action.ttlMs) || fallbackTtl)
   const now = Date.now()
+  const key = pendingKey(info)
 
   // Las acciones vencidas se limpian aqui tambien (las de .yt guardan el audio en memoria).
-  for (const [key, previous] of pending) {
-    if (previous.expiresAt < now) pending.delete(key)
+  for (const [pendingKeyValue, previous] of pending) {
+    if (previous.expiresAt < now) pending.delete(pendingKeyValue)
   }
 
-  pending.set(pendingKey(info), {
+  // Una búsqueda vieja que termina tarde no puede revivir su tarjeta.
+  if (action.generation != null) {
+    const current = songRequests.get(key)
+    if (!current || current.generation !== action.generation) return 0
+  }
+
+  pending.set(key, {
     ...action,
     type: action.type || 'kick',
     expiresAt: now + ttl,
@@ -351,6 +384,16 @@ function clearPending(info) {
 
 export function clearPendingAction(info) {
   return clearPending(info)
+}
+
+// Consume la acción pendiente de forma atómica: quien la recibe la borra antes
+// de empezar a trabajar (descargar, expulsar...), así un segundo "sí" no la repite.
+export function takePendingAction(info) {
+  const key = pendingKey(info)
+  const action = pending.get(key)
+  if (!action) return null
+  pending.delete(key)
+  return action
 }
 
 async function removeParticipant(sock, jid, action, info, reply) {
@@ -448,8 +491,19 @@ export async function handlePendingReply(sock, message, text) {
   if (String(text || '').trim().startsWith(config.prefix)) return false
 
   const key = `${jid}:${senderJid(message)}`
+  const requestInfo = { jid, sender: senderJid(message) }
   const action = pending.get(key)
-  if (!action) return false
+  const rawText = String(text || '')
+  const mentionOnly = rawText.trim().length > 0 && rawText.replace(/@\S+/g, ' ').trim().length === 0
+
+  if (!action) {
+    // Mientras la búsqueda de un cambio está en curso, un "@pixelbot" suelto es
+    // parte de la misma petición: no debe despertar a la IA ni lanzar otra búsqueda.
+    if (mentionOnly && mentionsBot(sock, message, text) && isSongRequestInFlight(requestInfo)) {
+      return true
+    }
+    return false
+  }
 
   if (action.expiresAt < Date.now()) {
     pending.delete(key)
@@ -473,16 +527,14 @@ export async function handlePendingReply(sock, message, text) {
   }
 
   // "@pixelbot" a secas también confirma (por mención real o texto escrito).
-  const rawText = String(text || '')
-  const mentionOnly = type === 'yt' && rawText.trim().length > 0 && rawText.replace(/@\S+/g, ' ').trim().length === 0
 
   // Un pedido explicito de cambio gana sobre un "sí" que viniera antes ("@pixelbot sí, cambiala por X").
   const changeRequested = type === 'yt' && mentionsSongChange(text)
   const confirm = changeRequested
     ? false
-    : mentionOnly || (type === 'yt' ? looksLikeSongConfirm(text) : looksLikeConfirm(text))
+    : (type === 'yt' && mentionOnly) || (type === 'yt' ? looksLikeSongConfirm(text) : looksLikeConfirm(text))
   const cancel = changeRequested ? false : type === 'yt' ? looksLikeSongCancel(text) : looksLikeCancel(text)
-  const reply = (replyText) => sendTracked(sock, jid, { text: replyText }, { quoted: message })
+  const reply = (replyText) => responder(sock, message, { text: replyText })
 
   // En .yt cualquier otro texto con @pixelbot es una correccion. "cambiala" solo pide otra cancion:
   // se mantiene la accion pendiente y se espera el nombre o el link.
@@ -500,53 +552,60 @@ export async function handlePendingReply(sock, message, text) {
 
     if (!query) return false
 
-    pending.delete(key)
+    // Se marca la búsqueda como en curso antes del import: si llega un
+    // "@pixelbot" suelto justo después, se consume sin lanzar otra búsqueda.
+    const generation = beginSongRequest(requestInfo)
     try {
       const { invokeCommand } = await import('../utils/commands.js')
       await invokeCommand(sock, message, 'yt', query)
     } catch (error) {
       console.log(`[ERROR] No pude corregir la cancion: ${error.message}`)
       await reply('No pude buscar esa corrección. Intenta de nuevo con .yt <nombre>.')
+    } finally {
+      finishSongRequest(requestInfo, generation)
     }
     return true
   }
 
   if (!confirm && !cancel) return false
 
-  pending.delete(key)
+  // Se consume antes de cualquier await: la descarga (o la expulsión) ya no
+  // puede repetirse por un segundo "sí" que llegue mientras trabaja.
+  const consumed = takePendingAction(requestInfo)
+  if (!consumed) return false
 
   if (cancel) {
     const cancelText =
-      type === 'add'
+      consumed.type === 'add'
         ? 'Listo, no agrego a nadie.'
-        : type === 'promote'
+        : consumed.type === 'promote'
           ? 'Listo, no doy admin.'
-          : type === 'yt'
+          : consumed.type === 'yt'
             ? 'Listo, no envío el audio.'
             : 'Listo, no saco a nadie.'
     await reply(cancelText)
     return true
   }
 
-  if (type === 'yt') {
+  if (consumed.type === 'yt') {
     const { executePendingYt } = await import('./yt.js')
-    await executePendingYt(sock, message, action, reply)
+    await executePendingYt(sock, message, consumed, reply)
     return true
   }
 
-  if (type === 'add') {
+  if (consumed.type === 'add') {
     const { executePendingAdd } = await import('./add.js')
-    await executePendingAdd(sock, message, action, reply)
+    await executePendingAdd(sock, message, consumed, reply)
     return true
   }
 
-  if (type === 'promote') {
+  if (consumed.type === 'promote') {
     const { executePendingPromote } = await import('./promote.js')
-    await executePendingPromote(sock, message, action, reply)
+    await executePendingPromote(sock, message, consumed, reply)
     return true
   }
 
-  await executePendingKick(sock, message, action, reply)
+  await executePendingKick(sock, message, consumed, reply)
   return true
 }
 

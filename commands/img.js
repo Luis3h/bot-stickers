@@ -54,9 +54,9 @@ export default {
     try {
       if (asSticker) {
         const sticker = await createStickerMedia(buffer)
-        await ctx.send(sticker, { quoted: ctx.message })
+        await ctx.send(sticker)
       } else {
-        await ctx.sock.sendMessage(ctx.jid, { image: buffer, caption: prompt }, { quoted: ctx.message })
+        await ctx.send({ image: buffer, caption: prompt })
       }
     } catch (error) {
       console.log(`[ERROR] img send: ${error.message}`)

@@ -10,7 +10,7 @@ import { hasMusicIntent, hasMusicRequest, hasStickerIntent, hasExtractAudioInten
 import { extractText, getQuotedMessage, resolveExtractableMedia, resolveMedia } from './media.js'
 import { getPaused } from './memory.js'
 import { checkRateLimit } from './ratelimit.js'
-import { sendTracked } from './outgoing.js'
+import { responder, sendTracked } from './outgoing.js'
 import { handlePcPendingReply } from './pctools.js'
 import { recordCommand } from './stats.js'
 import { stickerExists } from './storage.js'
@@ -101,14 +101,14 @@ function buildCtx(sock, message, parsed, { text = '', capture = null, viaAI = fa
         capture.push(String(replyText))
         return { key: { id: `captured-reply-${capture.length}` } }
       }
-      return sendTracked(sock, jid, { text: replyText }, { quoted: message })
+      return responder(sock, message, { text: replyText })
     },
     send: async (content, options) => {
       // send() entrega el resultado real del comando (imagen del QR, sticker,
       // audio, encuesta...). Aunque la IA este leyendo la salida, no se puede
       // descartar: solo ctx.reply se captura para no duplicar el texto.
       if (capture) capture.push(summarizeContent(content))
-      return sendTracked(sock, jid, content, options)
+      return responder(sock, message, content, options)
     },
   }
 }
