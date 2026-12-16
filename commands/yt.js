@@ -95,21 +95,116 @@ export function songDeliveryText(outcome) {
 }
 
 export async function deliverSongAudio({ send, audio, song = {}, options = {}, fileName }) {
+  return deliverSongBundle({
+    send,
+    audio,
+    song,
+    options,
+    fileName,
+    // Sin tarjeta: el audio sale solo, como antes.
+    buildCard: () => null,
+  })
+}
+
+// Ancho maximo de la linea de artistas para que la tarjeta quede compacta.
+export const ARTIST_MAX_CHARS = 38
+
+export function clipArtist(artist) {
+  const text = String(artist || '').trim()
+  if (text.length <= ARTIST_MAX_CHARS) return text
+  return `${text.slice(0, ARTIST_MAX_CHARS - 3).trimEnd()}...`
+}
+
+// Reproductor en texto estilo Hi-Fi Dark: cero emojis (WhatsApp los convierte
+// en botones gigantes), bloques solidos y una linea vertical abierta a la
+// derecha para que no se descuadre en el celular. Sin URLs: abriria una vista
+// previa.
+export function buildSongPlayerCard(song = {}) {
+  const title = String(song.title || 'Canción').trim()
+  const artist = clipArtist(song.artist)
+  const duration = song.duration > 0 ? formatDuration(song.duration) : ''
+
+  const lines = [
+    '┃ *PIXELBOT MUSIC*  •  `HQ AUDIO`',
+    '┃ ─────────────────────',
+    `┃ *${title}*`,
+  ]
+
+  if (artist) lines.push(`┃ _${artist}_`)
+
+  lines.push(
+    '┃',
+    `┃ \`0:00 ████░░░░${duration ? ` ${duration}` : ''}\``,
+    '┃ `      |<<    ||    >>|      `',
+  )
+
+  return lines.join('\n')
+}
+
+// Copia de un mensaje ya enviado para citarlo (misma forma que requestQuote).
+function quoteFromSent(message) {
+  if (!message?.key?.id || !message.message) return null
+
+  return {
+    key: message.key,
+    message: message.message,
+    participant: message.participant,
+    pushName: message.pushName,
+  }
+}
+
+// Entrega de la cancion: primero la tarjeta (citando la peticion original) y
+// luego el audio citando la tarjeta, para que queden pegados en el chat.
+// Si la tarjeta no se puede construir o enviar, el audio sale como siempre.
+export async function deliverSongBundle({
+  send,
+  audio,
+  song = {},
+  options = {},
+  fileName,
+  buildCard = buildSongPlayerCard,
+}) {
   const content = buildSongAudioContent(audio, song)
   const documentName = fileName || `${song.title || 'cancion'}.${audioExtension(content.mimetype)}`
 
+  let cardSent = false
+  let cardError
+  let audioOptions = options
+
   try {
-    await send(content, options)
-    return { outcome: 'audio' }
+    const card = await buildCard(song)
+
+    if (card) {
+      try {
+        const sentCard = await send({ text: card }, options)
+        const quote = quoteFromSent(sentCard)
+
+        if (quote) {
+          audioOptions = { ...options, quoted: quote }
+          cardSent = true
+        }
+      } catch (error) {
+        cardError = error
+        console.log(`[WARN] No pude enviar la tarjeta de la cancion: ${error.message}`)
+      }
+    }
+  } catch (error) {
+    cardError = error
+    console.log(`[WARN] No pude construir la tarjeta de la cancion: ${error.message}`)
+  }
+
+  try {
+    await send(content, audioOptions)
+    return { outcome: 'audio', cardSent, cardError }
   } catch (error) {
     try {
       await send(
         { document: audio, mimetype: content.mimetype, fileName: documentName },
-        options,
+        audioOptions,
       )
-      return { outcome: 'document', error }
+      return { outcome: 'document', cardSent, cardError, error }
     } catch (documentError) {
-      return { outcome: 'failed', error, documentError }
+      return { outcome: 'failed', cardSent, cardError, error, documentError }
     }
   }
 }
@@ -285,7 +380,7 @@ async function downloadAndSendYt(sock, message, action, reply) {
   }
 
   const song = action.song || {}
-  const result = await deliverSongAudio({
+  const result = await deliverSongBundle({
     send: (content, options) => sendTracked(sock, jid, content, options),
     audio,
     song,
