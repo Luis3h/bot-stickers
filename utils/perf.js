@@ -9,6 +9,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 const enabled = process.env.PERF === '1'
 const storage = new AsyncLocalStorage()
 
+export function perfEnabled() {
+  return enabled
+}
+
 function currentRun() {
   return storage.getStore() || null
 }

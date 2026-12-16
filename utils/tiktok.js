@@ -3,6 +3,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import config from '../config.js'
+import { createHttpTiming, httpDetails, withHttpTiming } from './http-timing.js'
 import { perfStage, perfTool } from './perf.js'
 import { removeTempDir } from './temp.js'
 import { assertAllowedDownloadUrl, assertAllowedMediaUrl } from './url.js'
@@ -86,11 +87,16 @@ async function fetchWithRetry(url, { headers, timeout, attempts = 3, stats } = {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     if (stats) stats.attempts = attempt
 
+    const timing = createHttpTiming(url)
+    if (stats) stats.timing = timing
+
     try {
-      const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(timeout),
-      })
+      const response = await withHttpTiming(timing, () =>
+        fetch(url, {
+          headers,
+          signal: AbortSignal.timeout(timeout),
+        }),
+      )
 
       if (response.status >= 500 && attempt < attempts) {
         lastError = new Error(`El servidor respondio ${response.status}`)
@@ -244,6 +250,7 @@ async function downloadMediaUrl(mediaUrl) {
         buffer?.length && ms > 0
           ? `${Math.round(buffer.length / 1024 / (ms / 1000))}KB/s`
           : undefined,
+      ...httpDetails(stats.timing),
     }),
   )
 
@@ -389,7 +396,12 @@ async function fetchTikwmData(url) {
       status = result.status
       return result
     },
-    () => ({ host: endpoint.hostname, attempts: stats.attempts, status }),
+    () => ({
+      host: endpoint.hostname,
+      attempts: stats.attempts,
+      status,
+      ...httpDetails(stats.timing),
+    }),
   )
 
   if (!response.ok) throw new Error(`tikwm respondio ${response.status}`)
