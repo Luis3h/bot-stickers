@@ -11,7 +11,7 @@ function pruneBuckets(now, maxAgeMs = 120000) {
   }
 }
 
-const HEAVY = new Set(['tiktok', 'youtube', 'yt', 'ss'])
+const HEAVY = new Set(['tiktok', 'youtube', 'yt', 'ss', 'dl'])
 
 function limitFor(command) {
   const rules = config.security?.rateLimit || {}

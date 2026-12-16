@@ -174,6 +174,7 @@ const POOL_BY_COMMAND = {
   youtube: pools.heavy,
   yt: pools.heavy,
   ss: pools.heavy,
+  dl: pools.heavy,
   fotoaudio: pools.heavy,
   audio: pools.heavy,
   mp3: pools.heavy,

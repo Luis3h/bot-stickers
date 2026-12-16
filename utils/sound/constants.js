@@ -17,7 +17,9 @@ export const AUDIO_BUDGET_BYTES = Math.min(
   AUDIO_BUDGET_CAP,
   Math.floor(MAX_STICKER_BYTES * AUDIO_BUDGET_RATIO),
 )
-export const AUDIO_BITRATES = [64, 48, 40, 32, 24, 20, 16, 12]
+// Opus en mono: 32k ya se escucha bien en el altavoz del celular. Los valores
+// menores son la escalera de emergencia si el audio no cabe en el presupuesto.
+export const AUDIO_BITRATES = [32, 28, 24, 20, 16, 12]
 // Un video casi estatico se manda como foto + audio: el audio no compite con el
 // video y usa todo el presupuesto del sticker estatico (~950 KB). Nunca se baja
 // de 20 kbps para que no suene robotico; a ese piso caben ~5 minutos.
@@ -75,11 +77,18 @@ export const EXTENDED_FLOOR = {
   quality: EXTENDED_QUALITY_MIN,
 }
 // El nivel 6 de libwebp tarda ~30x mas y solo ahorra ~2% de peso; el 4 es el equilibrio
-// para todo el flujo. El 6 se reserva para el pase de nitidez de clips cortos o con
-// bucle (pocos fotogramas), donde si compensa el detalle extra por kilobyte.
+// para todo el flujo. El 6 se reserva para el pase de nitidez de clips muy cortos o
+// con bucle (pocos fotogramas), donde si compensa el detalle extra por kilobyte.
 export const WEBP_COMPRESSION_LEVEL = 4
 export const FILL_COMPRESSION_LEVEL = 6
-export const SLOW_COMPRESSION_MAX_DURATION = 20
+// A partir de 8 s el nivel 6 deja de compensar: una pasada de busqueda puede
+// tardar minutos para ahorrar apenas unos KB.
+export const SLOW_COMPRESSION_MAX_DURATION = 8
+// Si un candidato valido ya ocupa el 75% del presupuesto, no se gasta otra
+// codificacion en subir la calidad: el margen restante no se nota.
+export const FILL_EARLY_EXIT_RATIO = 0.75
+// Timeout de una pasada extra de busqueda cuando ya hay un candidato valido.
+export const SEARCH_ENCODE_TIMEOUT_MS = 15000
 // Si al sticker le sobran mas de 80 KB, ese espacio se cambia por nitidez.
 export const FILL_MIN_FREE_BYTES = 80 * 1024
 // Un solo reintento de nitidez: no se prueba una escalera de calidades.

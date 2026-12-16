@@ -61,7 +61,7 @@ Los JIDs de acceso y del creador se configuran en `.env` (`ALLOWED_JIDS`, `ONLY_
 | Comando | Descripción |
 |---------|-------------|
 | `.s` | Sticker estático desde la imagen o video adjunto/citado |
-| `.ss [-c] [inicio [fin]] [nombre]` | Sticker animado con sonido desde video o enlace; rangos y modo completo ([detalles](docs/ss.md)) |
+| `.ss [-c] [inicio [fin]] [nombre]` | Sticker animado con sonido desde video o enlace; una foto de Pinterest/X se convierte en sticker estático; rangos y modo completo ([detalles](docs/ss.md)) |
 | `.fotoaudio` | Crea un video con la foto adjunta y el audio citado (o al revés) |
 | `.write [estilo] <texto>` | Sticker Brat de texto en 6 estilos (`1`-`6` o nombre), con emojis |
 | `.img <descripción>` | Imagen generada con IA (Pollinations.ai); agrega `sticker` para enviarla como sticker |
@@ -90,6 +90,12 @@ Los JIDs de acceso y del creador se configuran en `.env` (`ALLOWED_JIDS`, `ONLY_
 |---------|-------------|
 | `.youtube <enlace>` | Descarga el video de YouTube con sonido |
 | `.tiktok <enlace> [sticker]` | Descarga el video de TikTok, o sticker animado con `sticker` |
+| `.dl <enlace> [documento]` | Descarga y envía el medio tal cual (video, audio o imágenes) de YouTube, TikTok, Pinterest, Facebook, X o Instagram. En X envía hasta 5 fotos de un tweet; en Pinterest, la imagen del pin; `documento` fuerza el envío como archivo |
+
+Qué entrega cada plataforma:
+- **YouTube, TikTok, Facebook e Instagram:** video (en carruseles de Instagram solo los slides de video; las imágenes estáticas no se entregan).
+- **Pinterest:** video, o imagen del pin si yt-dlp pide cookies. Un pin de video que pida login no se confunde con su miniatura.
+- **X:** video, o hasta 5 fotos del tweet vía FxEmbed, sin cookies ni cuenta.
 
 ### Administración, moderación y bienvenida
 

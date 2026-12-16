@@ -11,6 +11,14 @@ import { assertAllowedDownloadUrl, assertAllowedMediaUrl } from './url.js'
 const execFileAsync = promisify(execFile)
 
 const MAX_VIDEO_BYTES = 64 * 1024 * 1024
+// Un espejo que no manda headers en 9 s se descarta y se pasa al siguiente.
+const MEDIA_TTFB_TIMEOUT_MS = 9000
+// Una vez que hay bytes, el limite es amplio para no cortar videos grandes.
+const MEDIA_TRANSFER_TIMEOUT_MS = 300000
+// Con varios espejos disponibles no se insiste en el mismo: un intento por URL.
+const MEDIA_ATTEMPTS_WITH_MIRRORS = 1
+// Sin espejos (foto o musica suelta) se permite un reintento por fallo de red.
+const MEDIA_ATTEMPTS_SINGLE = 2
 const URL_PATTERN = /https?:\/\/(?:[a-z0-9-]+\.)*tiktok\.com\/[^\s]+/i
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
@@ -81,7 +89,21 @@ function isPhotoUrl(url) {
   }
 }
 
-async function fetchWithRetry(url, { headers, timeout, attempts = 3, stats } = {}) {
+// Dos relojes distintos: uno corto para los headers/TTFB (un espejo muerto se
+// descarta rapido) y otro amplio para el cuerpo una vez que empezo a transferir.
+// `attempts` lo decide el llamador: con varios espejos en la lista basta uno.
+export async function fetchWithRetry(
+  url,
+  {
+    headers,
+    timeout = 30000,
+    ttfbTimeout = timeout,
+    attempts = 3,
+    retryDelayMs = 500,
+    stats,
+    fetchImpl = fetch,
+  } = {},
+) {
   let lastError
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -90,24 +112,43 @@ async function fetchWithRetry(url, { headers, timeout, attempts = 3, stats } = {
     const timing = createHttpTiming(url)
     if (stats) stats.timing = timing
 
-    try {
-      const response = await withHttpTiming(timing, () =>
-        fetch(url, {
-          headers,
-          signal: AbortSignal.timeout(timeout),
-        }),
-      )
+    const controller = new AbortController()
+    const overallTimeout = AbortSignal.timeout(timeout)
+    let ttfbTimer = null
+    const ttfb = new Promise((resolve, reject) => {
+      if (!(ttfbTimeout > 0)) return
+      ttfbTimer = setTimeout(() => {
+        const error = new Error(`Sin respuesta en ${ttfbTimeout} ms (TTFB)`)
+        error.code = 'ETIMEDOUT'
+        controller.abort(error)
+        reject(error)
+      }, ttfbTimeout)
+    })
 
+    try {
+      const signal = AbortSignal.any([controller.signal, overallTimeout])
+      const response = await withHttpTiming(timing, () =>
+        Promise.race([fetchImpl(url, { headers, signal }), ttfb]),
+      )
+      clearTimeout(ttfbTimer)
+
+      // 403/404/429 no mejoran reintentando: el llamador pasa al siguiente
+      // espejo. Solo los 5xx tienen una segunda oportunidad.
       if (response.status >= 500 && attempt < attempts) {
         lastError = new Error(`El servidor respondio ${response.status}`)
-        await delay(1000 * attempt)
+        response.body?.cancel().catch(() => {})
+        await delay(retryDelayMs * attempt)
         continue
       }
 
       return response
     } catch (error) {
-      lastError = error
-      if (attempt < attempts) await delay(1000 * attempt)
+      clearTimeout(ttfbTimer)
+      lastError =
+        controller.signal.aborted && controller.signal.reason instanceof Error
+          ? controller.signal.reason
+          : error
+      if (attempt < attempts) await delay(retryDelayMs * attempt)
     }
   }
 
@@ -214,7 +255,33 @@ function absolutize(playUrl) {
   return `https://www.tikwm.com${first.startsWith('/') ? '' : '/'}${first}`
 }
 
-async function downloadMediaUrl(mediaUrl) {
+// Los espejos se prueban de mas a menos estable: primero los CDN directos de
+// TikTok y al final el proxy de tikwm. Se deduplican URLs exactas y se conserva
+// el orden original dentro de cada host (p. ej. hdplay antes que play). Dos URLs
+// distintas del mismo host se mantienen: pueden ser archivos distintos y una
+// puede funcionar cuando la otra no.
+export function orderMediaCandidates(urls) {
+  const unique = [...new Set(urls.filter(Boolean))]
+  const rank = (url) => {
+    try {
+      const host = new URL(url).hostname.toLowerCase()
+      if (/(^|\.)(tiktokcdn[^.]*|tiktokv)\.com$/.test(host) || /(^|\.)tiktok\.com$/.test(host)) {
+        return 0
+      }
+      if (/(^|\.)tikwm\.com$/.test(host)) return 1
+      return 2
+    } catch {
+      return 3
+    }
+  }
+
+  return unique
+    .map((url, index) => ({ url, index, rank: rank(url) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ url }) => url)
+}
+
+async function downloadMediaUrl(mediaUrl, { attempts = MEDIA_ATTEMPTS_SINGLE } = {}) {
   assertAllowedMediaUrl(mediaUrl)
 
   const host = new URL(mediaUrl).hostname
@@ -226,12 +293,16 @@ async function downloadMediaUrl(mediaUrl) {
     async () => {
       const media = await fetchWithRetry(mediaUrl, {
         headers: MEDIA_HEADERS,
-        timeout: 300000,
-        attempts: 4,
+        timeout: MEDIA_TRANSFER_TIMEOUT_MS,
+        ttfbTimeout: MEDIA_TTFB_TIMEOUT_MS,
+        attempts,
         stats,
       })
 
-      if (!media.ok) throw new Error(`El servidor respondio ${media.status}`)
+      if (!media.ok) {
+        media.body?.cancel().catch(() => {})
+        throw new Error(`El servidor respondio ${media.status}`)
+      }
 
       const declaredSize = Number(media.headers.get('content-length') || 0)
       if (declaredSize > MAX_VIDEO_BYTES) throw tooLargeError()
@@ -490,10 +561,19 @@ async function downloadWithTikwm(url, dir) {
     throw new Error('tikwm no devolvio una URL de video')
   }
 
+  // Con varios espejos se hace un solo intento por URL: si un host no responde
+  // en el TTFB o falla la conexion, se salta al siguiente en vez de esperar
+  // ~50 s repitiendo el mismo espejo muerto. El ultimo si recibe un reintento:
+  // ya no queda otro al que saltar.
+  const mirrors = orderMediaCandidates(candidates)
   let lastError
-  for (const mediaUrl of [...new Set(candidates)]) {
+  for (const [index, mediaUrl] of mirrors.entries()) {
+    const attempts =
+      index + 1 < mirrors.length
+        ? MEDIA_ATTEMPTS_WITH_MIRRORS
+        : MEDIA_ATTEMPTS_SINGLE
     try {
-      const buffer = await downloadMediaUrl(mediaUrl)
+      const buffer = await downloadMediaUrl(mediaUrl, { attempts })
       if (await bufferHasVideo(buffer, dir)) return buffer
       lastError = new Error('tikwm devolvio solo audio, no un video')
       console.log(`[TIKTOK] Lo de ${new URL(mediaUrl).host} no es un video (sin stream de video), lo descarto`)

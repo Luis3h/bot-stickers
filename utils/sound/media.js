@@ -220,9 +220,10 @@ export async function encodeAudio(
   )
 }
 
-// Bitrate segun la duracion: los clips cortos pueden gastar mas; los largos se
-// reparten el presupuesto de audio (~220 KB) para no ahogar al video.
-// <=15 s: 64k | 16-25 s: 40k | 26-35 s: 32k | >35 s: dinamico (20-48k).
+// Bitrate segun la duracion: 32k en clips cortos y 24k en los largos. En mono y
+// en el altavoz del celular no hay diferencia audible, y el video recupera el
+// peso que antes se iba en audio (~50%). El presupuesto manda si es mas bajo.
+// <=15 s: 32k | 16-30 s: 28k | >30 s: 24k.
 // `minKbps` sube el piso para el audio de un video casi estatico (nunca < 20k).
 function audioBitrateFor(duration, budgetBytes = AUDIO_BUDGET_BYTES, minKbps = 12) {
   const seconds = Math.max(1, duration)
@@ -230,13 +231,11 @@ function audioBitrateFor(duration, budgetBytes = AUDIO_BUDGET_BYTES, minKbps = 1
   let kbps
 
   if (seconds <= 15) {
-    kbps = 64
-  } else if (seconds <= 25) {
-    kbps = 40
-  } else if (seconds <= 35) {
     kbps = 32
+  } else if (seconds <= 30) {
+    kbps = 28
   } else {
-    kbps = Math.max(20, Math.min(48, Math.floor(((budgetBytes / 1024) * 8) / seconds)))
+    kbps = 24
   }
 
   return Math.max(minKbps, Math.min(kbps, budgetKbps))

@@ -8,6 +8,8 @@ import {
   sendSoundSticker,
   soundStickerAudioBytes,
 } from '../utils/soundsticker.js'
+import { audioBitrateAttempts } from '../utils/sound/media.js'
+import { SEARCH_ENCODE_TIMEOUT_MS, WEBP_COMPRESSION_LEVEL } from '../utils/sound/constants.js'
 
 // Activa el parche de encode/decode tal como lo hace index.js al arrancar.
 patchSoundStickerProto()
@@ -104,6 +106,64 @@ test('25-39s: si ni el rescate cabe, recorta la duracion del video', async () =>
     encoder.calls.some((call) => call.duration < 32 && call.size === 192 && call.fps === 8),
     'debe reintentar el piso con menos duracion',
   )
+})
+
+test('audio Opus: 32k en clips cortos y 24k en los largos (antes 64k)', () => {
+  assert.equal(audioBitrateAttempts(14)[0], 32)
+  assert.equal(audioBitrateAttempts(20)[0], 28)
+  assert.equal(audioBitrateAttempts(60)[0], 24)
+  assert.ok(
+    audioBitrateAttempts(14).every((kbps) => kbps <= 32),
+    'ninguna pasada debe volver a 64k',
+  )
+})
+
+test('video.fit: si el candidato ya usa >=75% del presupuesto, no hace otra pasada', async () => {
+  const calls = []
+  const encode = async (input, settings) => {
+    calls.push({ ...settings })
+    return { sticker: { length: 760_000 } }
+  }
+
+  const fit = await fitWebpLong(
+    'video.mp4',
+    32,
+    0,
+    950 * 1024,
+    [224, 192],
+    8,
+    [10, 8],
+    encode,
+  )
+
+  assert.equal(calls.length, 1, 'no debe intentar subir la calidad')
+  assert.equal(fit.webp.sticker.length, 760_000)
+  assert.equal(fit.fps, 10, 'los FPS no cambian')
+})
+
+test('video.fit: con presupuesto libre, la mejora usa method 4 y timeout corto', async () => {
+  const calls = []
+  const encode = async (input, settings) => {
+    calls.push({ ...settings })
+    return { sticker: { length: settings.quality === 18 ? 500_000 : 620_000 } }
+  }
+
+  const fit = await fitWebpLong(
+    'video.mp4',
+    14,
+    0,
+    950 * 1024,
+    [224, 192],
+    8,
+    [10, 8],
+    encode,
+  )
+
+  assert.equal(calls.length, 2, 'debe intentar una mejora de nitidez')
+  assert.equal(calls[1].compressionLevel, WEBP_COMPRESSION_LEVEL)
+  assert.equal(calls[1].timeout, SEARCH_ENCODE_TIMEOUT_MS)
+  assert.equal(fit.quality, 28)
+  assert.equal(fit.fps, 10, 'los FPS no cambian')
 })
 
 test('video casi estatico largo: fotograma HD y presupuesto de audio estatico', () => {

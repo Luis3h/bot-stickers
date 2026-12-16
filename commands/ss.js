@@ -10,6 +10,7 @@ import {
   sendSoundSticker,
 } from '../utils/soundsticker.js'
 import { saveSticker } from '../utils/storage.js'
+import { createStickerMedia } from '../utils/stickers.js'
 import { hasStickerIntent } from '../utils/intent.js'
 import {
   MAX_VIDEO_BYTES as MAX_YOUTUBE_BYTES,
@@ -21,11 +22,16 @@ import {
   downloadTikTokVideo,
   extractTikTokUrl,
 } from '../utils/tiktok.js'
+import {
+  MAX_STICKER_SOURCE_BYTES,
+  downloadMedia as downloadGenericMedia,
+  extractDownloadUrl,
+} from '../utils/downloader.js'
 import { parseStickerArgs } from '../utils/stickerargs.js'
 import { perfRun, perfStage } from '../utils/perf.js'
 
 const HELP =
-  'Con .ss puedes: responder a un video, pasar un enlace de YouTube o TikTok, responder a un audio y adjuntar una foto, o responder a una foto y enviar un audio con .ss. Video: se intenta la duracion completa; si no cabe con buena calidad y el video no repite un tramo, se conserva el mayor tramo posible a calidad normal (el audio sigue completo). Si el video repite el mismo tramo en bucle, el sticker usa solo la intro + un ciclo (WhatsApp lo repite) y el audio se mantiene completo (bajo el limite de ~950 KB que reproduce WhatsApp). Si el bucle global no aparece pero el cuerpo repite su ciclo aunque cambien boca o texto, se usa solo ese sub-ciclo y el audio sigue completo. Con -c (o "completo"/"entero") se prioriza la duracion completa aunque baje mucho la calidad. Puedes elegir segundos: ".ss 10" (del segundo 10 al final) o ".ss 10 20" / ".ss 10-20" / ".ss 10:20" (del 10 al 20). Foto + audio: max 4 min.'
+  'Con .ss puedes: responder a un video, pasar un enlace de YouTube, TikTok, Pinterest, Facebook, X o Instagram, responder a un audio y adjuntar una foto, o responder a una foto y enviar un audio con .ss. Video: se intenta la duracion completa; si no cabe con buena calidad y el video no repite un tramo, se conserva el mayor tramo posible a calidad normal (el audio sigue completo). Si el video repite el mismo tramo en bucle, el sticker usa solo la intro + un ciclo (WhatsApp lo repite) y el audio se mantiene completo (bajo el limite de ~950 KB que reproduce WhatsApp). Si el bucle global no aparece pero el cuerpo repite su ciclo aunque cambien boca o texto, se usa solo ese sub-ciclo y el audio sigue completo. Con -c (o "completo"/"entero") se prioriza la duracion completa aunque baje mucho la calidad. Un enlace de foto (Pinterest o X) se convierte en sticker estatico. Puedes elegir segundos: ".ss 10" (del segundo 10 al final) o ".ss 10 20" / ".ss 10-20" / ".ss 10:20" (del 10 al 20). Foto + audio: max 4 min.'
 
 // -c (o "completo"/"entero") prioriza conservar el video completo (hasta 128 px /
 // 4 fps) antes de recortarlo a 30 s. Se puede escribir en cualquier posicion.
@@ -34,8 +40,8 @@ function logError(what, error) {
   console.log(`[ERROR] ${what}: ${error.message}`)
 }
 
-// Enlace directo: se descarga el video y se convierte igual que un video citado.
-function findVideoLink(text) {
+// Enlace directo: se descarga el medio y se convierte igual que uno citado.
+function findMediaLink(text) {
   const value = String(text || '')
   if (!value) return null
 
@@ -44,6 +50,12 @@ function findVideoLink(text) {
 
   const tiktok = extractTikTokUrl(value)
   if (tiktok) return { site: 'TikTok', url: tiktok, maxBytes: MAX_TIKTOK_BYTES }
+
+  // Pinterest, Facebook, X e Instagram: mismo modulo de descarga que .dl.
+  const generic = extractDownloadUrl(value)
+  if (generic) {
+    return { site: generic.site, url: generic.url, maxBytes: MAX_STICKER_SOURCE_BYTES }
+  }
 
   return null
 }
@@ -60,27 +72,67 @@ function withoutLinks(text) {
 function saveNameFrom(text) {
   const rest = withoutLinks(text)
   if (!rest) return ''
-  if (hasStickerIntent(rest) || /\b(video|enlace|link|youtube|tiktok)\b/i.test(rest)) return ''
+  if (hasStickerIntent(rest) || /\b(video|enlace|link|youtube|tiktok|pinterest|facebook|instagram|twitter)\b/i.test(rest)) return ''
   return rest
 }
 
-async function downloadLinkVideo(link) {
-  return link.site === 'TikTok' ? downloadTikTokVideo(link.url) : downloadYouTubeVideo(link.url)
+async function downloadLinkMedia(link) {
+  if (link.site === 'TikTok') {
+    return { kind: 'video', buffer: await downloadTikTokVideo(link.url) }
+  }
+
+  if (link.site === 'YouTube') {
+    return { kind: 'video', buffer: await downloadYouTubeVideo(link.url) }
+  }
+
+  // Primer medio util del enlace (en un carrusel se saltan las imagenes).
+  const result = await downloadGenericMedia(link.url, {
+    maxBytes: link.maxBytes,
+    maxFiles: 1,
+  })
+  const file =
+    result.files.find((entry) => entry.kind === 'video') ||
+    result.files.find((entry) => entry.kind === 'image')
+
+  if (!file) {
+    const error = new Error('El enlace no contiene video ni imagen.')
+    error.code = 'NO_MEDIA'
+    throw error
+  }
+
+  return { kind: file.kind, buffer: file.buffer }
 }
 
 async function handleLink(ctx, link, saveName, prioritizeDuration, range) {
-  let video
+  let media
   try {
-    video = await perfStage('download', () => downloadLinkVideo(link), { site: link.site })
+    media = await perfStage('download', () => downloadLinkMedia(link), { site: link.site })
   } catch (error) {
     if (error.code === 'BAD_URL') {
-      await ctx.reply('Ese enlace no parece ser de YouTube ni de TikTok.')
+      await ctx.reply('Ese enlace no es de una plataforma soportada.')
       return
     }
 
     if (error.code === 'TOO_LARGE') {
       const maxMb = Math.round(link.maxBytes / (1024 * 1024))
-      await ctx.reply(`El video supera los ${maxMb} MB y no lo puedo convertir en sticker.`)
+      await ctx.reply(`El archivo supera los ${maxMb} MB y no lo puedo convertir en sticker.`)
+      return
+    }
+
+    if (error.code === 'NEEDS_LOGIN') {
+      await ctx.reply(
+        `No pude descargar de ${link.site}: el enlace pide iniciar sesion o cookies. Prueba con uno publico.`,
+      )
+      return
+    }
+
+    if (error.code === 'NO_MEDIA') {
+      await ctx.reply(`Ese enlace de ${link.site} no contiene un video ni una imagen para el sticker.`)
+      return
+    }
+
+    if (error.code === 'TIMEOUT') {
+      await ctx.reply('La descarga tardo demasiado. Intenta con un enlace mas corto.')
       return
     }
 
@@ -91,7 +143,45 @@ async function handleLink(ctx, link, saveName, prioritizeDuration, range) {
     return
   }
 
-  await stickerFromVideo(ctx, video, saveName, prioritizeDuration, range)
+  if (media.kind === 'image') {
+    await stickerFromImage(ctx, media.buffer, saveName)
+    return
+  }
+
+  await stickerFromVideo(ctx, media.buffer, saveName, prioritizeDuration, range)
+}
+
+// Una foto (pin de Pinterest o imagen de X) no tiene fotogramas que analizar:
+// se convierte directo a sticker estatico con el mismo flujo que .s.
+async function stickerFromImage(ctx, image, saveName) {
+  let sticker
+  try {
+    sticker = await perfStage('build', () => createStickerMedia(image))
+  } catch (error) {
+    logError('No pude crear el sticker de la imagen', error)
+    await ctx.reply('No pude crear el sticker con esa imagen. Prueba con otra.')
+    return
+  }
+
+  if (saveName) {
+    const result = await perfStage('save', () => saveSticker(saveName, sticker.sticker))
+    if (!result.ok) {
+      await ctx.reply(result.error)
+      return
+    }
+  }
+
+  try {
+    await perfStage('send', () => ctx.send(sticker, { quoted: ctx.message }))
+  } catch (error) {
+    logError('No pude enviar el sticker de la imagen', error)
+    await ctx.reply('No pude enviar el sticker. Intenta de nuevo.')
+    return
+  }
+
+  if (saveName) {
+    await ctx.send({ text: `Sticker "${saveName}" guardado.` })
+  }
 }
 
 async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range) {
@@ -215,7 +305,7 @@ async function runSs(ctx) {
   const { argsText, prioritizeDuration, start, end } = parseStickerArgs(ctx.argsText)
   const range = start == null && end == null ? null : { start, end }
 
-  const link = findVideoLink(argsText)
+  const link = findMediaLink(argsText)
   if (link) {
     await handleLink(ctx, link, saveNameFrom(argsText), prioritizeDuration, range)
     return
@@ -253,7 +343,7 @@ export default {
   name: 'ss',
   usage: '.ss [-c|completo] [inicio [fin]] [nombre]',
   description:
-    'Crea un sticker animado CON SONIDO. Acepta un enlace de YouTube o TikTok en argsText (lo descarga y lo convierte), o opera sobre el mensaje actual o el citado: responder a un video; o foto + audio; o audio + foto. argsText opcional (sin enlace): nombre para guardar el sticker. Si el video repite el mismo tramo en bucle, se codifica solo la intro + un ciclo y el audio se conserva completo. Si no cabe entero con buena calidad, conserva el mayor tramo posible a calidad normal (el audio sigue completo); con -c fuerza la duracion completa aunque baje mucho la calidad. Con inicio/fin en segundos se recorta ese tramo; si solo se da inicio, va hasta el final.',
+    'Crea un sticker animado CON SONIDO. Acepta un enlace de YouTube, TikTok, Pinterest, Facebook, X o Instagram en argsText (lo descarga y lo convierte), o opera sobre el mensaje actual o el citado: responder a un video; o foto + audio; o audio + foto. argsText opcional (sin enlace): nombre para guardar el sticker. Si el video repite el mismo tramo en bucle, se codifica solo la intro + un ciclo y el audio se conserva completo. Si no cabe entero con buena calidad, conserva el mayor tramo posible a calidad normal (el audio sigue completo); con -c fuerza la duracion completa aunque baje mucho la calidad. Con inicio/fin en segundos se recorta ese tramo; si solo se da inicio, va hasta el final.',
 
   async run(ctx) {
     await perfRun('ss', () => runSs(ctx))

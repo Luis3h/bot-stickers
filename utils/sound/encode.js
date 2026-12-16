@@ -14,6 +14,7 @@ import {
   EXTENDED_RESOLUTIONS,
   FALLBACK_DURATION,
   FILL_COMPRESSION_LEVEL,
+  FILL_EARLY_EXIT_RATIO,
   FILL_MAX_QUALITY,
   FILL_MIN_FREE_BYTES,
   LONG_VIDEO_MIN_DURATION,
@@ -31,6 +32,7 @@ import {
   RESOLUTIONS,
   SAFETY_MARGIN,
   SAMPLE_SECONDS,
+  SEARCH_ENCODE_TIMEOUT_MS,
   SHORT_VIDEO_FPS,
   SHORT_VIDEO_MAX_DURATION,
   SLOW_COMPRESSION_MAX_DURATION,
@@ -93,7 +95,15 @@ function cacheKeyOf(input, settings) {
 
 async function encodeVideoWebp(
   input,
-  { duration, fps, quality, size, start = 0, compressionLevel = WEBP_COMPRESSION_LEVEL },
+  {
+    duration,
+    fps,
+    quality,
+    size,
+    start = 0,
+    compressionLevel = WEBP_COMPRESSION_LEVEL,
+    timeout,
+  },
 ) {
   const cache = encodeCache.getStore()
   const cacheKey = cache
@@ -125,7 +135,9 @@ async function encodeVideoWebp(
     // peso en WebP); lanczos conserva detalle y cas define bordes/rostros.
     const filter = `[0:v]fps=${fps},hqdn3d=1.5:1.5:6:6,scale=${size}:${size}:force_original_aspect_ratio=increase:flags=lanczos,crop=${size}:${size},cas=0.45,format=rgba[out]`
     // execFile exige un entero: la duracion del audio puede ser decimal (235.333...).
-    const timeout = Math.ceil(Math.max(120000, duration * 4000))
+    // Un intento extra de busqueda puede pasar un timeout corto cuando ya hay
+    // un candidato valido que conservar.
+    const encodeTimeout = Math.ceil(timeout || Math.max(120000, duration * 4000))
     const seek = start > 0 ? ['-ss', String(start)] : []
     const args = (encoder) => [
       '-v', 'error', '-y',
@@ -155,14 +167,14 @@ async function encodeVideoWebp(
     }
 
     try {
-      await runFfmpeg(args(videoWebpEncoder), timeout, meta)
+      await runFfmpeg(args(videoWebpEncoder), encodeTimeout, meta)
     } catch (error) {
       if (
         videoWebpEncoder === 'libwebp_anim' &&
         /unknown encoder 'libwebp_anim'/i.test(String(error.stderr || error.message))
       ) {
         videoWebpEncoder = 'libwebp'
-        await runFfmpeg(args(videoWebpEncoder), timeout, meta)
+        await runFfmpeg(args(videoWebpEncoder), encodeTimeout, meta)
       } else {
         throw error
       }
@@ -431,7 +443,7 @@ export async function fitWebpLong(
 
     if (webp.sticker.length <= budgetBytes) {
       return attempt === 0
-        ? fillRemainingBudget(input, last, { start, budgetBytes })
+        ? fillRemainingBudget(input, last, { start, budgetBytes, encode })
         : last
     }
 
@@ -530,8 +542,12 @@ export async function fitWebpLong(
 async function fillRemainingBudget(input, fit, options = {}) {
   const start = options.start || 0
   const limit = Math.min(options.budgetBytes || MAX_STICKER_BYTES, MAX_STICKER_BYTES)
+  const encode = options.encode || encodeVideoWebp
   const currentBytes = fit.webp.sticker.length
 
+  // Early exit: con >=75% del presupuesto ya usado, otra pasada no aporta una
+  // mejora perceptible y puede tardar minutos (method 6 en clips largos).
+  if (currentBytes >= limit * FILL_EARLY_EXIT_RATIO) return fit
   if (currentBytes >= limit - FILL_MIN_FREE_BYTES) return fit
 
   const { duration, fps } = fit
@@ -549,13 +565,16 @@ async function fillRemainingBudget(input, fit, options = {}) {
 
   let webp
   try {
-    webp = await encodeVideoWebp(input, {
+    webp = await encode(input, {
       duration,
       fps,
       start,
       size: fit.size,
       quality,
       compressionLevel,
+      // Ya hay un candidato valido: si esta mejora se cuelga, se aborta y se
+      // conserva el resultado anterior en vez de bloquear el sticker.
+      timeout: SEARCH_ENCODE_TIMEOUT_MS,
     })
   } catch {
     return fit
