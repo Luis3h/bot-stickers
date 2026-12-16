@@ -89,6 +89,7 @@ async function downloadLinkMedia(link) {
   const result = await downloadGenericMedia(link.url, {
     maxBytes: link.maxBytes,
     maxFiles: 1,
+    maxHeight: 512,
   })
   const file =
     result.files.find((entry) => entry.kind === 'video') ||
@@ -132,7 +133,11 @@ async function handleLink(ctx, link, saveName, prioritizeDuration, range) {
     }
 
     if (error.code === 'TIMEOUT') {
-      await ctx.reply('La descarga tardo demasiado. Intenta con un enlace mas corto.')
+      await ctx.reply(
+        link.site === 'Pinterest'
+          ? 'Pinterest no respondio a tiempo. Prueba de nuevo o con otro pin publico.'
+          : 'La descarga tardo demasiado. Intenta con un enlace mas corto.',
+      )
       return
     }
 

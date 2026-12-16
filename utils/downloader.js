@@ -26,6 +26,7 @@ const MAX_FILES = 5
 // Un carrusel puede traer decenas de slides; no se piden todos los metadatos.
 const MAX_PLAYLIST_ITEMS = 10
 const MAX_REDIRECTS = 5
+const FRAGMENT_CONCURRENCY = 4
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 
@@ -167,11 +168,17 @@ function mapYtDlpError(failure) {
   return codedError('DOWNLOAD_FAILED', firstLine || 'No pude descargar el enlace.')
 }
 
-async function downloadWithYtDlp(url, site, { maxBytes, maxFiles }) {
+async function downloadWithYtDlp(url, site, { maxBytes, maxFiles, maxHeight = 0 }) {
   fs.mkdirSync(config.paths.temp, { recursive: true })
   const dir = fs.mkdtempSync(path.join(config.paths.temp, `${site.key}-`))
 
   try {
+    // En .ss el sticker final es de 512 px: bajar 1080p solo gasta tiempo y
+    // ancho de banda. .dl sigue pidiendo la mejor calidad disponible.
+    const format = maxHeight
+      ? `bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/b`
+      : 'b[ext=mp4]/b'
+
     const args = [
       '--no-warnings',
       '--no-progress',
@@ -181,6 +188,8 @@ async function downloadWithYtDlp(url, site, { maxBytes, maxFiles }) {
       '30',
       '--retries',
       '3',
+      '--concurrent-fragments',
+      String(FRAGMENT_CONCURRENCY),
       '--max-filesize',
       String(maxBytes),
       '--max-downloads',
@@ -188,11 +197,14 @@ async function downloadWithYtDlp(url, site, { maxBytes, maxFiles }) {
       '--playlist-items',
       `1:${MAX_PLAYLIST_ITEMS}`,
       '-f',
-      'b[ext=mp4]/b',
+      format,
       '-o',
       path.join(dir, '%(id)s.%(ext)s'),
     ]
 
+    // Pinterest suele reintentar extracciones que ya sabemos que fallan (403):
+    // un solo reintento evita sumar minutos al timeout.
+    if (site.key === 'pinterest') args.push('--extractor-retries', '1')
     if (site.ies) args.push('--ies', site.ies)
     args.push('--', url)
 
@@ -550,10 +562,11 @@ export async function downloadPinterestImage(
 // para todas. YouTube y TikTok delegan en sus modulos de siempre.
 export async function downloadMedia(
   url,
-  { maxBytes = MAX_DOCUMENT_BYTES, maxFiles = MAX_FILES } = {},
+  { maxBytes = MAX_DOCUMENT_BYTES, maxFiles = MAX_FILES, maxHeight = 0 } = {},
 ) {
   const byteLimit = Math.max(1, Math.min(Number(maxBytes) || MAX_DOCUMENT_BYTES, MAX_DOCUMENT_BYTES))
   const fileLimit = Math.max(1, Math.min(Number(maxFiles) || MAX_FILES, MAX_FILES))
+  const heightLimit = Math.max(0, Number(maxHeight) || 0)
 
   const youtube = extractYouTubeUrl(url)
   if (youtube) {
@@ -598,7 +611,11 @@ export async function downloadMedia(
   }
 
   try {
-    return await downloadWithYtDlp(safeUrl, site, { maxBytes: byteLimit, maxFiles: fileLimit })
+    return await downloadWithYtDlp(safeUrl, site, {
+      maxBytes: byteLimit,
+      maxFiles: fileLimit,
+      maxHeight: heightLimit,
+    })
   } catch (error) {
     if (site.key === 'pinterest') {
       // La inspeccion inicial pudo fallar por red: se reintenta una vez.

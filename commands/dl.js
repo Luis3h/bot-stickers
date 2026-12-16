@@ -59,7 +59,9 @@ function messageFor(error, site) {
     case 'NO_MEDIA':
       return `Ese enlace de ${site} no contiene un video, audio o imagen descargable.`
     case 'TIMEOUT':
-      return 'La descarga tardo demasiado. Intenta con un enlace mas corto.'
+      return site === 'Pinterest'
+        ? 'Pinterest no respondio a tiempo. Prueba de nuevo o con otro pin publico.'
+        : 'La descarga tardo demasiado. Intenta con un enlace mas corto.'
     default:
       return `No pude descargar el enlace de ${site}. Revisa que sea publico e intenta de nuevo.`
   }
