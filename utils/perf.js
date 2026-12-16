@@ -133,12 +133,15 @@ export async function perfStage(name, task, meta = {}) {
     return await task()
   } finally {
     run.depth = depth
+    const ms = performance.now() - startedAt
     emit(run, {
       kind: 'stage',
       name,
       depth,
-      ms: performance.now() - startedAt,
-      meta,
+      ms,
+      // `meta` puede ser una funcion para incluir datos que solo se conocen al
+      // terminar (bytes descargados, intentos, velocidad...).
+      meta: typeof meta === 'function' ? meta(ms) : meta,
     })
   }
 }

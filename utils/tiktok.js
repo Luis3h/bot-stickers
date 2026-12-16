@@ -3,7 +3,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import config from '../config.js'
-import { perfTool } from './perf.js'
+import { perfStage, perfTool } from './perf.js'
 import { removeTempDir } from './temp.js'
 import { assertAllowedDownloadUrl, assertAllowedMediaUrl } from './url.js'
 
@@ -80,10 +80,12 @@ function isPhotoUrl(url) {
   }
 }
 
-async function fetchWithRetry(url, { headers, timeout, attempts = 3 } = {}) {
+async function fetchWithRetry(url, { headers, timeout, attempts = 3, stats } = {}) {
   let lastError
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (stats) stats.attempts = attempt
+
     try {
       const response = await fetch(url, {
         headers,
@@ -208,20 +210,42 @@ function absolutize(playUrl) {
 
 async function downloadMediaUrl(mediaUrl) {
   assertAllowedMediaUrl(mediaUrl)
-  const media = await fetchWithRetry(mediaUrl, {
-    headers: MEDIA_HEADERS,
-    timeout: 300000,
-    attempts: 4,
-  })
 
-  if (!media.ok) throw new Error(`El servidor respondio ${media.status}`)
+  const host = new URL(mediaUrl).hostname
+  const stats = { attempts: 0 }
+  let buffer = null
 
-  const declaredSize = Number(media.headers.get('content-length') || 0)
-  if (declaredSize > MAX_VIDEO_BYTES) throw tooLargeError()
+  await perfStage(
+    'tikwm.media',
+    async () => {
+      const media = await fetchWithRetry(mediaUrl, {
+        headers: MEDIA_HEADERS,
+        timeout: 300000,
+        attempts: 4,
+        stats,
+      })
 
-  const buffer = Buffer.from(await media.arrayBuffer())
-  if (buffer.length === 0) throw new Error('El video descargado esta vacio')
-  if (buffer.length > MAX_VIDEO_BYTES) throw tooLargeError()
+      if (!media.ok) throw new Error(`El servidor respondio ${media.status}`)
+
+      const declaredSize = Number(media.headers.get('content-length') || 0)
+      if (declaredSize > MAX_VIDEO_BYTES) throw tooLargeError()
+
+      buffer = Buffer.from(await media.arrayBuffer())
+      if (buffer.length === 0) throw new Error('El video descargado esta vacio')
+      if (buffer.length > MAX_VIDEO_BYTES) throw tooLargeError()
+
+      return buffer
+    },
+    (ms) => ({
+      host,
+      attempts: stats.attempts,
+      bytes: buffer?.length || 0,
+      speed:
+        buffer?.length && ms > 0
+          ? `${Math.round(buffer.length / 1024 / (ms / 1000))}KB/s`
+          : undefined,
+    }),
+  )
 
   return buffer
 }
@@ -352,10 +376,21 @@ async function fetchTikwmData(url) {
   endpoint.searchParams.set('url', url)
   endpoint.searchParams.set('hd', '1')
 
-  const response = await fetchWithRetry(endpoint, {
-    headers: API_HEADERS,
-    timeout: 30000,
-  })
+  const stats = { attempts: 0 }
+  let status = 0
+  const response = await perfStage(
+    'tikwm.api',
+    async () => {
+      const result = await fetchWithRetry(endpoint, {
+        headers: API_HEADERS,
+        timeout: 30000,
+        stats,
+      })
+      status = result.status
+      return result
+    },
+    () => ({ host: endpoint.hostname, attempts: stats.attempts, status }),
+  )
 
   if (!response.ok) throw new Error(`tikwm respondio ${response.status}`)
 
