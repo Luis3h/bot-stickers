@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import tiktok from '../commands/tiktok.js'
 import { extractTikTokUrl, isShortTikTokUrl } from '../utils/tiktok.js'
 
 test('extractTikTokUrl: normaliza videos a la URL canonica', () => {
@@ -33,6 +34,18 @@ test('extractTikTokUrl: sin enlace de TikTok devuelve null', () => {
   assert.equal(extractTikTokUrl('no hay enlace aqui'), null)
   assert.equal(extractTikTokUrl(''), null)
   assert.equal(extractTikTokUrl(null), null)
+})
+
+test('.tiktok sin enlace no manda el aviso de "procesando"', async () => {
+  const replies = []
+  await tiktok.run({
+    argsText: 'hola',
+    reply: async (text) => replies.push(text),
+  })
+
+  assert.equal(replies.length, 1)
+  assert.match(replies[0], /Pega un enlace de TikTok/)
+  assert.doesNotMatch(replies[0], /Procesando tu video/)
 })
 
 test('isShortTikTokUrl: solo vt. y vm. van primero por tikwm', () => {

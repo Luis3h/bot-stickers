@@ -134,7 +134,9 @@ async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range)
   }
 
   try {
-    await perfStage('send', () => sendSoundSticker(ctx.sock, ctx.jid, parts))
+    await perfStage('send', () =>
+      sendSoundSticker(ctx.sock, ctx.jid, parts, { quoted: ctx.message }),
+    )
   } catch (error) {
     logError('No pude enviar el sticker con sonido', error)
     await ctx.reply('No pude enviar el sticker con sonido. Intenta de nuevo.')
@@ -200,7 +202,9 @@ async function handlePhotoAudio(ctx, imageTarget, audioTarget) {
   }
 
   try {
-    await perfStage('send', () => sendSoundSticker(ctx.sock, ctx.jid, parts))
+    await perfStage('send', () =>
+      sendSoundSticker(ctx.sock, ctx.jid, parts, { quoted: ctx.message }),
+    )
   } catch (error) {
     logError('No pude enviar el sticker con foto y audio', error)
     await ctx.reply('No pude enviar el sticker con foto y audio. Intenta de nuevo.')

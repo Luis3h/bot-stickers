@@ -5,6 +5,7 @@ import {
   almostStaticPlan,
   fitWebpLong,
   patchSoundStickerProto,
+  sendSoundSticker,
   soundStickerAudioBytes,
 } from '../utils/soundsticker.js'
 
@@ -165,6 +166,26 @@ test('sticker normal: sigue decodificando igual y sin audio inventado', () => {
   assert.equal(decoded.stickerMessage?.url, plain.stickerMessage.url)
   assert.equal(decoded.stickerMessage?.audioMessage, undefined)
   assert.equal(soundStickerAudioBytes(proto.Message.encode(plain).finish()), null)
+})
+
+test('sendSoundSticker: el sticker simple conserva la cita', async () => {
+  const sent = []
+  const sock = {
+    sendMessage: async (jid, content, options) => {
+      sent.push({ jid, content, options })
+      return { key: { id: 'enviado-1' } }
+    },
+  }
+  const quoted = {
+    key: { remoteJid: 'grupo@g.us', id: 'mensaje-1', participant: '222222222222@s.whatsapp.net' },
+    message: { conversation: '.ss' },
+  }
+
+  await sendSoundSticker(sock, 'grupo@g.us', { sticker: Buffer.from('webp') }, { quoted })
+
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].options?.quoted, quoted)
+  assert.equal(sent[0].jid, 'grupo@g.us')
 })
 
 test('probe lee los fps del video para que .ss no falle', async () => {

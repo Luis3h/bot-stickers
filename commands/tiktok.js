@@ -23,6 +23,17 @@ export default {
 
     const asSticker = /\bsticker\b/i.test(ctx.argsText)
 
+    // Aviso inmediato citando el mensaje del usuario; solo cuando el enlace ya
+    // se valido. Los errores de descarga tambien se responden citando.
+    await ctx.reply(
+      [
+        '╭───「 ⏳ *PIXELBOT* 」───╮',
+        '│ Procesando tu video...',
+        '│ Por favor espera 🙌',
+        '╰──────────────────╯',
+      ].join('\n'),
+    )
+
     let buffer
     try {
       buffer = await downloadTikTokVideo(url)
@@ -45,8 +56,12 @@ export default {
       return
     }
 
+    // Todo lo que se envía (video, sticker o varios archivos) cita el mismo
+    // mensaje del usuario que pidió el comando.
+    const quoted = { quoted: ctx.message }
+
     if (!asSticker) {
-      await ctx.send({ video: buffer, mimetype: 'video/mp4' })
+      await ctx.send({ video: buffer, mimetype: 'video/mp4' }, quoted)
       return
     }
 
@@ -59,6 +74,6 @@ export default {
       return
     }
 
-    await sendSoundSticker(ctx.sock, ctx.jid, sticker)
+    await sendSoundSticker(ctx.sock, ctx.jid, sticker, quoted)
   },
 }
