@@ -12,6 +12,10 @@ WhatsApp sticker bot: Node.js ESM (>= 20.12), Baileys, better-sqlite3. Entry poi
 
 There is no lint, formatter, or typecheck step.
 
+## Versioning
+
+Antes de cada push con cambios en el bot, sube la versión en package.json y package-lock.json según versionado semántico: patch para arreglos y mejoras internas, minor para funciones o comportamientos nuevos, major para cambios que rompan el uso o la configuración. Una sola subida por tanda de cambios. Cambios solo de documentación o pruebas no suben versión. Dime qué versión propones antes de hacer push.
+
 ## Architecture
 
 - `index.js` wires the Baileys socket, SQLite, scheduler, web panel and message dispatch.
