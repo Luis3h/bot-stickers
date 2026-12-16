@@ -18,6 +18,7 @@ import {
   fitNormalDuration,
   fitWebp,
   fitWebpWithFallback,
+  withEncodeCache,
 } from './encode.js'
 import { clipWindow, detectLoop, loopVideoDuration } from './loop.js'
 import {
@@ -32,6 +33,10 @@ import {
 } from './media.js'
 
 export async function buildAnimatedSticker(video, options = {}) {
+  return withEncodeCache(() => buildAnimatedStickerRun(video, options))
+}
+
+async function buildAnimatedStickerRun(video, options = {}) {
   if (!video || video.length === 0) {
     throw codedError('EMPTY', 'El video esta vacio')
   }
@@ -91,6 +96,10 @@ export async function buildAnimatedSticker(video, options = {}) {
 }
 
 export async function buildSoundSticker(video, options = {}) {
+  return withEncodeCache(() => buildSoundStickerRun(video, options))
+}
+
+async function buildSoundStickerRun(video, options = {}) {
   if (!video || video.length === 0) {
     throw codedError('EMPTY', 'El video esta vacio')
   }

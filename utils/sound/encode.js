@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Exif } from 'wa-sticker-formatter'
 import config from '../../config.js'
 import { perfStage } from '../perf.js'
@@ -60,10 +61,55 @@ function clampQuality(value, minQuality = QUALITY_MIN) {
 }
 let videoWebpEncoder = 'libwebp_anim'
 
+// Cache de encodes identicos dentro de una misma ejecucion: mismo archivo de
+// entrada y mismos ajustes devuelven el mismo WebP. Vive en AsyncLocalStorage
+// para no mezclar dos .ss concurrentes y se vacia al terminar.
+const encodeCache = new AsyncLocalStorage()
+
+export async function withEncodeCache(task) {
+  const cache = new Map()
+
+  return encodeCache.run(cache, async () => {
+    try {
+      return await task()
+    } finally {
+      cache.clear()
+    }
+  })
+}
+
+function cacheKeyOf(input, settings) {
+  if (typeof input !== 'string') return null
+  return [
+    input,
+    settings.duration,
+    settings.fps,
+    settings.quality,
+    settings.size,
+    settings.start,
+    settings.compressionLevel,
+  ].join('|')
+}
+
 async function encodeVideoWebp(
   input,
   { duration, fps, quality, size, start = 0, compressionLevel = WEBP_COMPRESSION_LEVEL },
 ) {
+  const cache = encodeCache.getStore()
+  const cacheKey = cache
+    ? cacheKeyOf(input, { duration, fps, quality, size, start, compressionLevel })
+    : null
+
+  if (cacheKey && cache.has(cacheKey)) {
+    return perfStage('webp.cache', () => cache.get(cacheKey), {
+      hit: true,
+      duration,
+      fps,
+      quality,
+      size,
+    })
+  }
+
   fs.mkdirSync(config.paths.temp, { recursive: true })
   const tmp = fs.mkdtempSync(path.join(config.paths.temp, 'ss-webp-'))
 
@@ -133,7 +179,9 @@ async function encodeVideoWebp(
         }).add(raw),
     )
 
-    return { sticker, isAnimated: true, width: size, height: size }
+    const result = { sticker, isAnimated: true, width: size, height: size }
+    if (cacheKey) cache.set(cacheKey, result)
+    return result
   } finally {
     removeTempDir(tmp)
   }
