@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { isSmallTalkRequest } from '../utils/intent.js'
 import { downloadYtMusicAudio, extractYoutubeVideoId, fetchYtMusicSong, formatDuration, MAX_AUDIO_BYTES } from '../utils/ytmusic.js'
-import { responder } from '../utils/outgoing.js'
+import { responder, sendTracked } from '../utils/outgoing.js'
 import { senderJid } from '../utils/roles.js'
 import {
   beginSongRequest,
@@ -43,6 +43,98 @@ async function coverToJpeg(cover) {
   } catch (error) {
     console.log(`[WARN] No pude procesar la portada: ${error.message}`)
     return null
+  }
+}
+
+// El audio descargado se convierte a MP3, pero el mimetype se decide por la
+// firma real del archivo para no mentirle a WhatsApp si algún día cambia.
+export function detectAudioMimetype(audio) {
+  const data = Buffer.isBuffer(audio) ? audio : Buffer.from(audio || [])
+  const starts = (offset, text) =>
+    data.length >= offset + text.length &&
+    data.subarray(offset, offset + text.length).toString('latin1') === text
+
+  if (starts(0, 'OggS')) return 'audio/ogg; codecs=opus'
+  if (starts(0, 'fLaC')) return 'audio/flac'
+  if (starts(0, 'RIFF') && starts(8, 'WAVE')) return 'audio/wav'
+  if (starts(4, 'ftyp')) return 'audio/mp4'
+  if (data.length >= 4 && data.readUInt32BE(0) === 0x1a45dfa3) return 'audio/webm'
+  if (starts(0, 'ID3')) return 'audio/mpeg'
+
+  return 'audio/mpeg'
+}
+
+function audioExtension(mimetype) {
+  if (String(mimetype).startsWith('audio/ogg')) return 'ogg'
+  if (mimetype === 'audio/mp4') return 'm4a'
+  if (mimetype === 'audio/wav') return 'wav'
+  if (mimetype === 'audio/webm') return 'webm'
+  if (mimetype === 'audio/flac') return 'flac'
+  return 'mp3'
+}
+
+// El audio va solo: WhatsApp descarta en silencio los audios que llevan
+// externalAdReply (y Baileys no lanza error, así que el respaldo nunca corría).
+// La portada y los datos de la canción ya se mandaron en la tarjeta previa.
+export function buildSongAudioContent(audio, song = {}) {
+  return {
+    audio,
+    mimetype: detectAudioMimetype(audio),
+    ptt: false,
+    ...(song.duration > 0 ? { seconds: Math.round(song.duration) } : {}),
+  }
+}
+
+// Resultado real del envío: solo 'audio' autoriza a decir que ahí va el audio.
+export function songDeliveryText(outcome) {
+  if (outcome === 'audio') return '✅ Listo, ahí va el audio.'
+  if (outcome === 'document') {
+    return '✅ Listo, te lo mandé como archivo porque WhatsApp no dejó enviarlo como audio.'
+  }
+  return 'Descargué la canción pero WhatsApp no me dejó enviarla. Intenta de nuevo en un rato.'
+}
+
+export async function deliverSongAudio({ send, audio, song = {}, options = {}, fileName }) {
+  const content = buildSongAudioContent(audio, song)
+  const documentName = fileName || `${song.title || 'cancion'}.${audioExtension(content.mimetype)}`
+
+  try {
+    await send(content, options)
+    return { outcome: 'audio' }
+  } catch (error) {
+    try {
+      await send(
+        { document: audio, mimetype: content.mimetype, fileName: documentName },
+        options,
+      )
+      return { outcome: 'document', error }
+    } catch (documentError) {
+      return { outcome: 'failed', error, documentError }
+    }
+  }
+}
+
+// Cita de la petición original (no el "sí" con el que el usuario confirma).
+export function songRequestQuoteOf(action) {
+  const quote = action?.requestQuote
+  return quote?.key?.id && quote.message ? quote : null
+}
+
+export function songReplyOptions(action) {
+  const quote = songRequestQuoteOf(action)
+  return quote ? { quoted: quote } : {}
+}
+
+// Copia del mensaje que pidió la canción, para citarlo al enviar el audio
+// (no el "sí" con el que el usuario confirma).
+function requestQuoteFrom(message) {
+  if (!message?.key?.id || !message.message) return null
+
+  return {
+    key: message.key,
+    message: message.message,
+    participant: message.participant,
+    pushName: message.pushName,
   }
 }
 
@@ -141,12 +233,17 @@ async function downloadAndSendYt(sock, message, action, reply) {
   const jid = message?.key?.remoteJid
   if (!jid) return
 
+  // Los avisos citan la petición original de la canción, no el "sí".
+  const sendOptions = songReplyOptions(action)
+  const replyToRequest = (text) =>
+    sendOptions.quoted ? sendTracked(sock, jid, { text }, sendOptions) : reply(text)
+
   if (!action?.url) {
-    await reply('Ya no encuentro esa canción. Vuelve a pedirla con .yt <nombre>.')
+    await replyToRequest('Ya no encuentro esa canción. Vuelve a pedirla con .yt <nombre>.')
     return
   }
 
-  await reply('⏳ Descargando el audio...')
+  await replyToRequest('⏳ Descargando el audio...')
 
   let audio
 
@@ -157,12 +254,12 @@ async function downloadAndSendYt(sock, message, action, reply) {
   } catch (error) {
     if (error.code === 'TOO_LARGE') {
       const maxMb = Math.round(MAX_AUDIO_BYTES / (1024 * 1024))
-      await reply(`La cancion supera los ${maxMb} MB y no la puedo enviar.`)
+      await replyToRequest(`La cancion supera los ${maxMb} MB y no la puedo enviar.`)
       return
     }
 
     if (error.code === 'NO_RESULTS') {
-      await reply('No encontré el audio de esa canción. Vuelve a pedirla con .yt <nombre>.')
+      await replyToRequest('No encontré el audio de esa canción. Vuelve a pedirla con .yt <nombre>.')
       return
     }
 
@@ -174,49 +271,38 @@ async function downloadAndSendYt(sock, message, action, reply) {
     }
 
     if (error.code === 'ENOENT' || /\bspawn\b.*\bENOENT\b/i.test(error.message)) {
-      await reply('El descargador de música no está disponible en el servidor. Avisa al creador.')
+      await replyToRequest('El descargador de música no está disponible en el servidor. Avisa al creador.')
       return
     }
 
     if (/\bffmpeg\b/i.test(error.message) && /\b(not found|no such|no instalado)\b/i.test(error.message)) {
-      await reply('Falta ffmpeg en el servidor para convertir el audio. Avisa al creador.')
+      await replyToRequest('Falta ffmpeg en el servidor para convertir el audio. Avisa al creador.')
       return
     }
 
-    await reply('No pude descargar el audio. Intenta de nuevo con .yt <nombre>.')
+    await replyToRequest('No pude descargar el audio. Intenta de nuevo con .yt <nombre>.')
     return
   }
 
   const song = action.song || {}
-  const content = {
+  const result = await deliverSongAudio({
+    send: (content, options) => sendTracked(sock, jid, content, options),
     audio,
-    mimetype: 'audio/mpeg',
-    ptt: false,
-    ...(song.duration > 0 ? { seconds: Math.round(song.duration) } : {}),
+    song,
+    options: sendOptions,
+  })
+
+  if (result.error) {
+    console.log(`[ERROR] Descargue el audio .yt pero no pude enviarlo: ${result.error.message}`)
+  }
+  if (result.documentError) {
+    console.log(
+      `[ERROR] Tampoco pude enviar el audio .yt como archivo: ${result.documentError.message}`,
+    )
   }
 
-  try {
-    await responder(sock, message, content)
-  } catch (error) {
-    console.log(`[ERROR] Descargue el audio .yt pero no pude enviarlo: ${error.message}`)
-
-    // Si WhatsApp rechaza el audio (p. ej. por tamaño o por el cliente), se
-    // intenta como documento para no perder la cancion ya descargada.
-    try {
-      await responder(sock, message, {
-        document: audio,
-        mimetype: 'audio/mpeg',
-        fileName: `${song.title || 'cancion'}.mp3`,
-      })
-      await reply('✅ Listo, te lo mandé como archivo porque WhatsApp no dejó enviarlo como audio.')
-    } catch (documentError) {
-      console.log(`[ERROR] Tampoco pude enviar el audio .yt como archivo: ${documentError.message}`)
-      await reply('Descargué la canción pero WhatsApp no me dejó enviarla. Intenta de nuevo en un rato.')
-    }
-    return
-  }
-
-  await reply('✅ Listo, ahí va el audio.')
+  // El texto depende del envío real: nunca se anuncia un audio que no salió.
+  await replyToRequest(songDeliveryText(result.outcome))
 }
 
 export default {
@@ -305,6 +391,7 @@ export default {
         cover,
         url,
         cardId: sent?.key?.id || null,
+        requestQuote: requestQuoteFrom(ctx.message),
         generation,
         ttlMs: 15 * 60 * 1000,
       })
