@@ -61,11 +61,12 @@ El catálogo completo, con sintaxis y ejemplos, está en [docs/COMMANDS.md](docs
 ## Instalación rápida
 
 1. Instala **Node.js 20.12 o superior**, **FFmpeg** y **yt-dlp**.
-2. Clona el repositorio: `git clone https://github.com/Luis3h/bot-stickers.git` (o descarga el ZIP).
-3. Instala las dependencias: `npm install`.
-4. Copia `.env.example` a `.env` y completa al menos `GEMINI_API_KEY`.
-5. Arranca el bot: `npm start`.
-6. Escanea el QR que aparece en la terminal (o en `qr.png`) desde **WhatsApp > Dispositivos vinculados > Vincular dispositivo**.
+2. Clona el repositorio: `git clone https://github.com/Luis3h/bot-stickers.git` (o descarga el ZIP y descomprímelo).
+3. Entra a la carpeta: `cd bot-stickers`.
+4. Instala las dependencias: `npm install`.
+5. Copia `.env.example` a `.env` y completa al menos `GEMINI_API_KEY`.
+6. Arranca el bot: `npm start`.
+7. Escanea el QR que aparece en la terminal (o en `qr.png`) desde **WhatsApp > Dispositivos vinculados > Vincular dispositivo**.
 
 También puedes doble clic en [`scripts\install-windows.bat`](scripts/install-windows.bat), que comprueba el entorno e instala lo que falte preguntándote antes.
 

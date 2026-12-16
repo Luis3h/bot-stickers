@@ -27,20 +27,29 @@ if errorlevel 1 (
   echo     O descargalo de https://nodejs.org
   set "FATAL=1"
 ) else (
+  set "NODE_VERSION="
   for /f "delims=" %%v in ('node -v 2^>nul') do set "NODE_VERSION=%%v"
-  for /f "tokens=1,2 delims=." %%a in ("!NODE_VERSION:v=!") do (
-    set "NODE_MAJOR=%%a"
-    set "NODE_MINOR=%%b"
-  )
-  set "NODE_OLD=0"
-  if !NODE_MAJOR! LSS 20 set "NODE_OLD=1"
-  if !NODE_MAJOR! EQU 20 if !NODE_MINOR! LSS 12 set "NODE_OLD=1"
-  if "!NODE_OLD!"=="1" (
-    echo [X] Node.js !NODE_VERSION! es menor que 20.12.
-    echo     Actualiza con: winget install OpenJS.NodeJS.LTS
+  if not defined NODE_VERSION (
+    echo [X] Node.js esta en el PATH pero no responde: node -v no devuelve version.
+    echo     Reinstala Node 20 o superior: winget install OpenJS.NodeJS.LTS
     set "FATAL=1"
   ) else (
-    echo [OK] Node.js !NODE_VERSION!
+    for /f "tokens=1,2 delims=." %%a in ("!NODE_VERSION:v=!") do (
+      set "NODE_MAJOR=%%a"
+      set "NODE_MINOR=%%b"
+    )
+    if not defined NODE_MAJOR set "NODE_MAJOR=0"
+    if not defined NODE_MINOR set "NODE_MINOR=0"
+    set "NODE_OLD=0"
+    if !NODE_MAJOR! LSS 20 set "NODE_OLD=1"
+    if !NODE_MAJOR! EQU 20 if !NODE_MINOR! LSS 12 set "NODE_OLD=1"
+    if "!NODE_OLD!"=="1" (
+      echo [X] Node.js !NODE_VERSION! es menor que 20.12.
+      echo     Actualiza con: winget install OpenJS.NodeJS.LTS
+      set "FATAL=1"
+    ) else (
+      echo [OK] Node.js !NODE_VERSION!
+    )
   )
 )
 
