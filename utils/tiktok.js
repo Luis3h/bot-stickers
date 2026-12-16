@@ -3,6 +3,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import config from '../config.js'
+import { perfTool } from './perf.js'
 import { removeTempDir } from './temp.js'
 import { assertAllowedDownloadUrl, assertAllowedMediaUrl } from './url.js'
 
@@ -146,28 +147,32 @@ async function downloadWithYtDlp(url, dir) {
   assertAllowedDownloadUrl(url)
   const template = path.join(dir, 'video.%(ext)s')
 
-  await execFileAsync(
-    config.ytDlpPath,
-    [
-      '--no-playlist',
-      '--no-warnings',
-      '--no-progress',
-      '-f',
-      // `download` / `download_addr` en TikTok es la copia re-renderizada CON
-      // marca de agua; `play` / `play_addr*` son las versiones limpias.
-      // `b[format_id!^=download][format_id!*=wm]` excluye copias `download*`
-      // / IDs que contienen `wm` / `wmplay` (watermarked); nunca elegir `wmplay`.
-      'play/play_addr/play_addr_h264/play_addr_bytevc1/b[format_id!^=download][format_id!*=wm]',
-      '-o',
-      template,
-      '--',
-      url,
-    ],
-    {
-      timeout: 300000,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-    },
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    '--no-progress',
+    '-f',
+    // `download` / `download_addr` en TikTok es la copia re-renderizada CON
+    // marca de agua; `play` / `play_addr*` son las versiones limpias.
+    // `b[format_id!^=download][format_id!*=wm]` excluye copias `download*`
+    // / IDs que contienen `wm` / `wmplay` (watermarked); nunca elegir `wmplay`.
+    'play/play_addr/play_addr_h264/play_addr_bytevc1/b[format_id!^=download][format_id!*=wm]',
+    '-o',
+    template,
+    '--',
+    url,
+  ]
+
+  await perfTool('yt-dlp', args, { site: 'TikTok', outputDir: dir }, () =>
+    execFileAsync(
+      config.ytDlpPath,
+      args,
+      {
+        timeout: 300000,
+        maxBuffer: 8 * 1024 * 1024,
+        windowsHide: true,
+      },
+    ),
   )
 
   const fileName = fs.readdirSync(dir).find((name) => name.startsWith('video.'))
@@ -312,11 +317,13 @@ async function buildSlideshowVideo({ images, musicCandidates, musicDuration, dir
   const outputPath = path.join(slideDir, 'slideshow.mp4')
   args.push('-t', totalDuration.toFixed(3), outputPath)
 
-  await execFileAsync(config.ffmpegPath, args, {
-    timeout: 300000,
-    maxBuffer: 8 * 1024 * 1024,
-    windowsHide: true,
-  })
+  await perfTool('ffmpeg', args, { purpose: 'slideshow', outputPath }, () =>
+    execFileAsync(config.ffmpegPath, args, {
+      timeout: 300000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+    }),
+  )
 
   const stat = fs.statSync(outputPath)
   if (stat.size === 0) throw new Error('El slideshow generado esta vacio')

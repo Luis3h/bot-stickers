@@ -3,6 +3,7 @@ import {
   prepareWAMessageMedia,
 } from '@whiskeysockets/baileys'
 import { rememberSent, sendTracked } from '../outgoing.js'
+import { perfStage } from '../perf.js'
 import { patchSoundStickerProto } from './proto.js'
 
 export async function sendSoundSticker(sock, jid, parts) {
@@ -18,26 +19,28 @@ export async function sendSoundSticker(sock, jid, parts) {
   patchSoundStickerProto()
 
   const upload = { upload: sock.waUploadToServer }
-  const [stickerMedia, audioMedia] = await Promise.all([
-    prepareWAMessageMedia(
-      {
-        sticker: parts.sticker,
-        isAnimated: Boolean(parts.isAnimated),
-        width: parts.width,
-        height: parts.height,
-      },
-      upload,
-    ),
-    prepareWAMessageMedia(
-      {
-        audio: parts.audio,
-        mimetype: 'audio/ogg; codecs=opus',
-        ptt: false,
-        seconds: parts.seconds,
-      },
-      upload,
-    ),
-  ])
+  const [stickerMedia, audioMedia] = await perfStage('send.upload', () =>
+    Promise.all([
+      prepareWAMessageMedia(
+        {
+          sticker: parts.sticker,
+          isAnimated: Boolean(parts.isAnimated),
+          width: parts.width,
+          height: parts.height,
+        },
+        upload,
+      ),
+      prepareWAMessageMedia(
+        {
+          audio: parts.audio,
+          mimetype: 'audio/ogg; codecs=opus',
+          ptt: false,
+          seconds: parts.seconds,
+        },
+        upload,
+      ),
+    ]),
+  )
 
   const message = generateWAMessageFromContent(
     jid,
@@ -47,7 +50,9 @@ export async function sendSoundSticker(sock, jid, parts) {
 
   message.message.stickerMessage.audioMessage = audioMedia.audioMessage
 
-  await sock.relayMessage(jid, message.message, { messageId: message.key.id })
+  await perfStage('send.relay', () =>
+    sock.relayMessage(jid, message.message, { messageId: message.key.id }),
+  )
   rememberSent(message)
 
   return message

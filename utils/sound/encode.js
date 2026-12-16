@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Exif } from 'wa-sticker-formatter'
 import config from '../../config.js'
+import { perfStage } from '../perf.js'
 import { removeTempDir } from '../temp.js'
 import {
   CALIBRATION_QUALITIES,
@@ -97,26 +98,40 @@ async function encodeVideoWebp(
       output,
     ]
 
+    const meta = {
+      outputPath: output,
+      duration,
+      fps,
+      quality,
+      size,
+      compressionLevel,
+      start,
+    }
+
     try {
-      await runFfmpeg(args(videoWebpEncoder), timeout)
+      await runFfmpeg(args(videoWebpEncoder), timeout, meta)
     } catch (error) {
       if (
         videoWebpEncoder === 'libwebp_anim' &&
         /unknown encoder 'libwebp_anim'/i.test(String(error.stderr || error.message))
       ) {
         videoWebpEncoder = 'libwebp'
-        await runFfmpeg(args(videoWebpEncoder), timeout)
+        await runFfmpeg(args(videoWebpEncoder), timeout, meta)
       } else {
         throw error
       }
     }
 
-    const raw = fs.readFileSync(output)
-    const sticker = await new Exif({
-      pack: config.pack,
-      author: config.author,
-      type: config.sticker.type,
-    }).add(raw)
+    const raw = await perfStage('webp.read', () => fs.readFileSync(output))
+    const sticker = await perfStage(
+      'webp.exif',
+      () =>
+        new Exif({
+          pack: config.pack,
+          author: config.author,
+          type: config.sticker.type,
+        }).add(raw),
+    )
 
     return { sticker, isAnimated: true, width: size, height: size }
   } finally {

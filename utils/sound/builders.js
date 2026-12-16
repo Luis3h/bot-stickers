@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import config from '../../config.js'
+import { perfStage } from '../perf.js'
 import { removeTempDir } from '../temp.js'
 import {
   AUDIO_BUDGET_BYTES,
@@ -99,9 +100,11 @@ export async function buildSoundSticker(video, options = {}) {
 
   try {
     const inputPath = path.join(dir, 'input')
-    fs.writeFileSync(inputPath, video)
+    await perfStage('write.input', () => fs.writeFileSync(inputPath, video), {
+      bytes: video.length,
+    })
 
-    const info = await probe(inputPath)
+    const info = await perfStage('probe', () => probe(inputPath))
 
     if (!info.hasVideo) {
       throw codedError('NO_VIDEO', 'El archivo no es un video')
@@ -125,7 +128,9 @@ export async function buildSoundSticker(video, options = {}) {
 
     // Si el video repite un tramo, se codifica solo la intro + un ciclo. El
     // sticker se repite en WhatsApp mientras el audio sigue completo.
-    const { loop, almostStatic } = await detectLoop(inputPath, clip)
+    const { loop, almostStatic } = await perfStage('loop.detect', () =>
+      detectLoop(inputPath, clip),
+    )
     const videoDuration = loopVideoDuration(loop, clip.duration)
     // En un sub-clip el video empieza en el ciclo repetido, pero el audio se
     // codifica completo desde el inicio del tramo pedido.
@@ -157,13 +162,15 @@ export async function buildSoundSticker(video, options = {}) {
     const audioBudget = staticPlan ? staticPlan.audioBudget : AUDIO_BUDGET_BYTES
     const audioMinKbps = staticPlan ? staticPlan.audioMinKbps : 12
     const encoded = info.hasAudio
-      ? await encodeAudio(
-        inputPath,
-        audioDuration,
-        dir,
-        audioBitrateAttempts(audioDuration, audioBudget, audioMinKbps),
-        start,
-        audioBudget,
+      ? await perfStage('audio.encode', () =>
+        encodeAudio(
+          inputPath,
+          audioDuration,
+          dir,
+          audioBitrateAttempts(audioDuration, audioBudget, audioMinKbps),
+          start,
+          audioBudget,
+        ),
       )
       : null
     const videoBudget = videoBudgetFor(encoded ? encoded.buffer.length : 0)
@@ -172,13 +179,17 @@ export async function buildSoundSticker(video, options = {}) {
     if (staticPlan) {
       // Sin movimiento no se codifica video: un solo fotograma en HD como sticker
       // estatico. El audio ya se llevo el presupuesto completo.
-      const frame = await extractFrame(inputPath, videoStart, dir, staticPlan.frame.size)
-      const webp = await buildWebp(
-        frame,
-        Math.max(1, audioDuration),
-        1,
-        staticPlan.frame.quality,
-        MAX_STICKER_BYTES,
+      const frame = await perfStage('frame.extract', () =>
+        extractFrame(inputPath, videoStart, dir, staticPlan.frame.size),
+      )
+      const webp = await perfStage('webp.build', () =>
+        buildWebp(
+          frame,
+          Math.max(1, audioDuration),
+          1,
+          staticPlan.frame.quality,
+          MAX_STICKER_BYTES,
+        ),
       )
       fit = {
         webp,
@@ -190,14 +201,18 @@ export async function buildSoundSticker(video, options = {}) {
     } else {
       try {
         if (videoDuration > FALLBACK_DURATION) {
-          fit = options.prioritizeDuration
-            ? await fitFullDuration(inputPath, videoDuration, info.fps, videoStart, videoBudget)
-            : await fitNormalDuration(inputPath, videoDuration, info.fps, videoStart, videoBudget)
+          fit = await perfStage('video.fit', () =>
+            options.prioritizeDuration
+              ? fitFullDuration(inputPath, videoDuration, info.fps, videoStart, videoBudget)
+              : fitNormalDuration(inputPath, videoDuration, info.fps, videoStart, videoBudget),
+          )
         } else {
-          fit = await fitWebp(inputPath, videoDuration, info.fps, {
-            start: videoStart,
-            budgetBytes: videoBudget,
-          })
+          fit = await perfStage('video.fit', () =>
+            fitWebp(inputPath, videoDuration, info.fps, {
+              start: videoStart,
+              budgetBytes: videoBudget,
+            }),
+          )
         }
       } catch (error) {
         if (error?.code !== 'STICKER_TOO_BIG' || videoDuration <= FALLBACK_DURATION) throw error
@@ -208,12 +223,14 @@ export async function buildSoundSticker(video, options = {}) {
         // Con -c se mantiene la duracion completa aunque se vea con menos calidad.
         if (!options.prioritizeDuration) {
           try {
-            fit = await fitCeilingDuration(
-              inputPath,
-              videoDuration,
-              info.fps,
-              videoStart,
-              videoBudget,
+            fit = await perfStage('video.fit.ceiling', () =>
+              fitCeilingDuration(
+                inputPath,
+                videoDuration,
+                info.fps,
+                videoStart,
+                videoBudget,
+              ),
             )
           } catch (ceilingError) {
             if (ceilingError?.code !== 'STICKER_TOO_BIG') throw ceilingError
@@ -225,10 +242,12 @@ export async function buildSoundSticker(video, options = {}) {
           console.log(
             `[SS] el video no cupo a ${videoDuration.toFixed(2)}s, reintento a ${fallback.toFixed(2)}s (el audio sigue completo)`,
           )
-          fit = await fitWebp(inputPath, fallback, info.fps, {
-            start: videoStart,
-            budgetBytes: videoBudget,
-          })
+          fit = await perfStage('video.fit.fallback', () =>
+            fitWebp(inputPath, fallback, info.fps, {
+              start: videoStart,
+              budgetBytes: videoBudget,
+            }),
+          )
         }
       }
     }
@@ -264,7 +283,7 @@ export async function buildSoundSticker(video, options = {}) {
       loopDetected: Boolean(loop),
     }
   } finally {
-    removeTempDir(dir)
+    await perfStage('cleanup', () => removeTempDir(dir))
   }
 }
 export async function buildStaticSoundSticker(image, audio) {
@@ -281,9 +300,11 @@ export async function buildStaticSoundSticker(image, audio) {
 
   try {
     const audioPath = path.join(dir, 'audio')
-    fs.writeFileSync(audioPath, audio)
+    await perfStage('write.input', () => fs.writeFileSync(audioPath, audio), {
+      bytes: audio.length,
+    })
 
-    const info = await probe(audioPath)
+    const info = await perfStage('probe', () => probe(audioPath))
 
     if (!info.hasAudio) {
       throw codedError('NO_AUDIO', 'El archivo no tiene audio')
@@ -294,12 +315,16 @@ export async function buildStaticSoundSticker(image, audio) {
     }
 
     const duration = Math.max(1, Math.min(info.duration, MAX_STATIC_AUDIO_DURATION))
-    const webp = await buildWebp(image, duration, TARGET_STICKER_FPS, 70, MAX_STICKER_BYTES)
-    const audioParts = await encodeAudio(
-      audioPath,
-      duration,
-      dir,
-      audioBitrateAttempts(duration, MAX_AUDIO_BYTES),
+    const webp = await perfStage('webp.build', () =>
+      buildWebp(image, duration, TARGET_STICKER_FPS, 70, MAX_STICKER_BYTES),
+    )
+    const audioParts = await perfStage('audio.encode', () =>
+      encodeAudio(
+        audioPath,
+        duration,
+        dir,
+        audioBitrateAttempts(duration, MAX_AUDIO_BYTES),
+      ),
     )
 
     console.log(
@@ -316,7 +341,7 @@ export async function buildStaticSoundSticker(image, audio) {
       duration,
     }
   } finally {
-    removeTempDir(dir)
+    await perfStage('cleanup', () => removeTempDir(dir))
   }
 }
 function logSticker({

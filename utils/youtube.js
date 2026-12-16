@@ -3,6 +3,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import config from '../config.js'
+import { perfTool } from './perf.js'
 import { removeTempDir } from './temp.js'
 import { assertAllowedDownloadUrl } from './url.js'
 import { extractYoutubeVideoId } from './ytmusic.js'
@@ -50,25 +51,29 @@ export async function downloadYouTubeVideo(url) {
   try {
     const template = path.join(dir, 'video.%(ext)s')
 
+    const args = [
+      '--no-playlist',
+      '--no-warnings',
+      '--no-progress',
+      '-f',
+      'bv*[height<=480]+ba/b[height<=480]/b/worst',
+      '--merge-output-format',
+      'mp4',
+      '--no-check-formats',
+      '--force-ipv4',
+      '-o',
+      template,
+      '--',
+      url,
+    ]
+
     try {
-      await execFileAsync(
-        config.ytDlpPath,
-        [
-          '--no-playlist',
-          '--no-warnings',
-          '--no-progress',
-          '-f',
-          'bv*[height<=480]+ba/b[height<=480]/b/worst',
-          '--merge-output-format',
-          'mp4',
-          '--no-check-formats',
-          '--force-ipv4',
-          '-o',
-          template,
-          '--',
-          url,
-        ],
-        { timeout: DOWNLOAD_TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      await perfTool('yt-dlp', args, { site: 'YouTube', outputDir: dir }, () =>
+        execFileAsync(
+          config.ytDlpPath,
+          args,
+          { timeout: DOWNLOAD_TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+        ),
       )
     } catch (error) {
       throw new Error(`yt-dlp fallo: ${error.message}`)

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { setFfmpegPath, Sticker } from 'wa-sticker-formatter'
 import config from '../../config.js'
+import { perfStage, perfTool } from '../perf.js'
 import { removeTempDir } from '../temp.js'
 import {
   AUDIO_BITRATES,
@@ -41,20 +42,36 @@ export function codedError(code, message) {
   error.code = code
   return error
 }
-export async function runFfmpeg(args, timeout = 120000) {
-  return execFileAsync(config.ffmpegPath, args, {
-    timeout,
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-  })
+// La salida de ffmpeg suele ser el ultimo argumento; si no se indica, se usa
+// para registrar el peso del archivo generado.
+function inferOutputPath(args) {
+  const last = args[args.length - 1]
+  if (!last || String(last).startsWith('-') || String(last).startsWith('pipe:')) return undefined
+  return last
+}
+
+export async function runFfmpeg(args, timeout = 120000, meta = {}) {
+  return perfTool(
+    'ffmpeg',
+    args,
+    { ...meta, outputPath: meta.outputPath || inferOutputPath(args) },
+    () =>
+      execFileAsync(config.ffmpegPath, args, {
+        timeout,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+      }),
+  )
 }
 
 async function runFfprobe(args, timeout = 30000) {
-  return execFileAsync(config.ffprobePath, args, {
-    timeout,
-    maxBuffer: 4 * 1024 * 1024,
-    windowsHide: true,
-  })
+  return perfTool('ffprobe', args, {}, () =>
+    execFileAsync(config.ffprobePath, args, {
+      timeout,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true,
+    }),
+  )
 }
 
 function fpsFromRate(rate) {
@@ -137,11 +154,13 @@ export async function encodeAudio(
   maxBytes = MAX_AUDIO_BYTES,
 ) {
   let lastSize = 0
+  let attempt = 0
   const seek = start > 0 ? ['-ss', String(start)] : []
   const codec = 'libopus'
   const sampleRate = AUDIO_SAMPLE_RATES[codec] || 24000
 
   for (const bitrate of bitrates) {
+    attempt += 1
     const outputPath = path.join(dir, `audio-${bitrate}.ogg`)
 
     await runFfmpeg([
@@ -173,15 +192,20 @@ export async function encodeAudio(
       '-f',
       'ogg',
       outputPath,
-    ], Math.ceil(Math.max(120000, duration * 4000)))
+    ], Math.ceil(Math.max(120000, duration * 4000)), {
+      attempt,
+      outputPath,
+      bitrate,
+      duration,
+    })
 
-    lastSize = fs.statSync(outputPath).size
+    lastSize = await perfStage('audio.stat', () => fs.statSync(outputPath).size)
 
     if (lastSize <= maxBytes) {
-      const seconds = await probeDuration(outputPath)
+      const seconds = await perfStage('audio.probe', () => probeDuration(outputPath))
 
       return {
-        buffer: fs.readFileSync(outputPath),
+        buffer: await perfStage('audio.read', () => fs.readFileSync(outputPath)),
         seconds: Math.max(1, Math.round(seconds)),
         kbps: bitrate,
       }

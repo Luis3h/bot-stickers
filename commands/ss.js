@@ -22,6 +22,7 @@ import {
   extractTikTokUrl,
 } from '../utils/tiktok.js'
 import { parseStickerArgs } from '../utils/stickerargs.js'
+import { perfRun, perfStage } from '../utils/perf.js'
 
 const HELP =
   'Con .ss puedes: responder a un video, pasar un enlace de YouTube o TikTok, responder a un audio y adjuntar una foto, o responder a una foto y enviar un audio con .ss. Video: se intenta la duracion completa; si no cabe con buena calidad y el video no repite un tramo, se conserva el mayor tramo posible a calidad normal (el audio sigue completo). Si el video repite el mismo tramo en bucle, el sticker usa solo la intro + un ciclo (WhatsApp lo repite) y el audio se mantiene completo (bajo el limite de ~950 KB que reproduce WhatsApp). Si el bucle global no aparece pero el cuerpo repite su ciclo aunque cambien boca o texto, se usa solo ese sub-ciclo y el audio sigue completo. Con -c (o "completo"/"entero") se prioriza la duracion completa aunque baje mucho la calidad. Puedes elegir segundos: ".ss 10" (del segundo 10 al final) o ".ss 10 20" / ".ss 10-20" / ".ss 10:20" (del 10 al 20). Foto + audio: max 4 min.'
@@ -70,7 +71,7 @@ async function downloadLinkVideo(link) {
 async function handleLink(ctx, link, saveName, prioritizeDuration, range) {
   let video
   try {
-    video = await downloadLinkVideo(link)
+    video = await perfStage('download', () => downloadLinkVideo(link), { site: link.site })
   } catch (error) {
     if (error.code === 'BAD_URL') {
       await ctx.reply('Ese enlace no parece ser de YouTube ni de TikTok.')
@@ -96,11 +97,13 @@ async function handleLink(ctx, link, saveName, prioritizeDuration, range) {
 async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range) {
   let parts
   try {
-    parts = await buildSoundSticker(video, {
-      prioritizeDuration,
-      start: range?.start,
-      end: range?.end,
-    })
+    parts = await perfStage('build', () =>
+      buildSoundSticker(video, {
+        prioritizeDuration,
+        start: range?.start,
+        end: range?.end,
+      }),
+    )
   } catch (error) {
     if (error.code === 'BAD_RANGE') {
       await ctx.reply('Ese rango de segundos no sirve: el inicio debe estar dentro del video y ser menor que el final.')
@@ -123,7 +126,7 @@ async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range)
   }
 
   if (saveName) {
-    const result = saveSticker(saveName, parts.sticker)
+    const result = await perfStage('save', () => saveSticker(saveName, parts.sticker))
     if (!result.ok) {
       await ctx.reply(result.error)
       return
@@ -131,7 +134,7 @@ async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range)
   }
 
   try {
-    await sendSoundSticker(ctx.sock, ctx.jid, parts)
+    await perfStage('send', () => sendSoundSticker(ctx.sock, ctx.jid, parts))
   } catch (error) {
     logError('No pude enviar el sticker con sonido', error)
     await ctx.reply('No pude enviar el sticker con sonido. Intenta de nuevo.')
@@ -146,7 +149,7 @@ async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range)
 async function handleVideo(ctx, target, saveName, prioritizeDuration, range) {
   let video
   try {
-    video = await downloadMedia(target)
+    video = await perfStage('download', () => downloadMedia(target))
   } catch (error) {
     logError('No pude descargar el video para .ss', error)
     await ctx.reply('No pude descargar el video. Intenta de nuevo.')
@@ -160,10 +163,12 @@ async function handlePhotoAudio(ctx, imageTarget, audioTarget) {
   let image
   let audio
   try {
-    ;[image, audio] = await Promise.all([
-      downloadMedia(imageTarget),
-      downloadMedia(audioTarget),
-    ])
+    ;[image, audio] = await perfStage('download', () =>
+      Promise.all([
+        downloadMedia(imageTarget),
+        downloadMedia(audioTarget),
+      ]),
+    )
   } catch (error) {
     logError('No pude descargar la foto o el audio para .ss', error)
     await ctx.reply('No pude descargar la foto o el audio. Intenta de nuevo.')
@@ -172,7 +177,7 @@ async function handlePhotoAudio(ctx, imageTarget, audioTarget) {
 
   let parts
   try {
-    parts = await buildStaticSoundSticker(image, audio)
+    parts = await perfStage('build', () => buildStaticSoundSticker(image, audio))
   } catch (error) {
     if (error.code === 'NO_AUDIO') {
       await ctx.reply('Ese archivo no tiene audio utilizable para el sticker.')
@@ -195,11 +200,49 @@ async function handlePhotoAudio(ctx, imageTarget, audioTarget) {
   }
 
   try {
-    await sendSoundSticker(ctx.sock, ctx.jid, parts)
+    await perfStage('send', () => sendSoundSticker(ctx.sock, ctx.jid, parts))
   } catch (error) {
     logError('No pude enviar el sticker con foto y audio', error)
     await ctx.reply('No pude enviar el sticker con foto y audio. Intenta de nuevo.')
   }
+}
+
+async function runSs(ctx) {
+  const { argsText, prioritizeDuration, start, end } = parseStickerArgs(ctx.argsText)
+  const range = start == null && end == null ? null : { start, end }
+
+  const link = findVideoLink(argsText)
+  if (link) {
+    await handleLink(ctx, link, saveNameFrom(argsText), prioritizeDuration, range)
+    return
+  }
+
+  const media = resolveMedia(ctx.message.message)
+  const quoted = getQuotedMessage(ctx.message.message)
+  const quotedKind = classifyContent(quoted?.message)
+  const directKind = media?.kind
+
+  if (directKind === 'video') {
+    await handleVideo(ctx, media.target, argsText, prioritizeDuration, range)
+    return
+  }
+
+  if (quotedKind === 'video' && !directKind) {
+    await handleVideo(ctx, quoted, argsText, prioritizeDuration, range)
+    return
+  }
+
+  if (directKind === 'image' && quotedKind === 'audio') {
+    await handlePhotoAudio(ctx, media.target, quoted)
+    return
+  }
+
+  if (directKind === 'audio' && quotedKind === 'image') {
+    await handlePhotoAudio(ctx, quoted, media.target)
+    return
+  }
+
+  await ctx.reply(HELP)
 }
 
 export default {
@@ -209,40 +252,6 @@ export default {
     'Crea un sticker animado CON SONIDO. Acepta un enlace de YouTube o TikTok en argsText (lo descarga y lo convierte), o opera sobre el mensaje actual o el citado: responder a un video; o foto + audio; o audio + foto. argsText opcional (sin enlace): nombre para guardar el sticker. Si el video repite el mismo tramo en bucle, se codifica solo la intro + un ciclo y el audio se conserva completo. Si no cabe entero con buena calidad, conserva el mayor tramo posible a calidad normal (el audio sigue completo); con -c fuerza la duracion completa aunque baje mucho la calidad. Con inicio/fin en segundos se recorta ese tramo; si solo se da inicio, va hasta el final.',
 
   async run(ctx) {
-    const { argsText, prioritizeDuration, start, end } = parseStickerArgs(ctx.argsText)
-    const range = start == null && end == null ? null : { start, end }
-
-    const link = findVideoLink(argsText)
-    if (link) {
-      await handleLink(ctx, link, saveNameFrom(argsText), prioritizeDuration, range)
-      return
-    }
-
-    const media = resolveMedia(ctx.message.message)
-    const quoted = getQuotedMessage(ctx.message.message)
-    const quotedKind = classifyContent(quoted?.message)
-    const directKind = media?.kind
-
-    if (directKind === 'video') {
-      await handleVideo(ctx, media.target, argsText, prioritizeDuration, range)
-      return
-    }
-
-    if (quotedKind === 'video' && !directKind) {
-      await handleVideo(ctx, quoted, argsText, prioritizeDuration, range)
-      return
-    }
-
-    if (directKind === 'image' && quotedKind === 'audio') {
-      await handlePhotoAudio(ctx, media.target, quoted)
-      return
-    }
-
-    if (directKind === 'audio' && quotedKind === 'image') {
-      await handlePhotoAudio(ctx, quoted, media.target)
-      return
-    }
-
-    await ctx.reply(HELP)
+    await perfRun('ss', () => runSs(ctx))
   },
 }

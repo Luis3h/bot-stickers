@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import config from '../config.js'
+import { perfStage, perfTool } from './perf.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -515,25 +516,29 @@ async function extractFrames(inputPath, { start = 0, duration = 0, fps }) {
   const limit = duration > 0 ? ['-t', String(duration)] : []
   const filter = `fps=${fps},scale=${FRAME_SIZE}:${FRAME_SIZE}:flags=area,format=gray`
 
-  const { stdout } = await execFileAsync(
-    config.ffmpegPath,
-    [
-      '-v', 'error',
-      ...seek,
-      ...limit,
-      '-i', inputPath,
-      '-an', '-sn', '-dn',
-      '-vf', filter,
-      '-f', 'rawvideo',
-      '-pix_fmt', 'gray',
-      'pipe:1',
-    ],
-    {
-      encoding: 'buffer',
-      maxBuffer: MAX_EXTRACT_BYTES,
-      timeout: Math.ceil(Math.min(180000, Math.max(30000, duration * 1000))),
-      windowsHide: true,
-    },
+  const args = [
+    '-v', 'error',
+    ...seek,
+    ...limit,
+    '-i', inputPath,
+    '-an', '-sn', '-dn',
+    '-vf', filter,
+    '-f', 'rawvideo',
+    '-pix_fmt', 'gray',
+    'pipe:1',
+  ]
+
+  const { stdout } = await perfTool('ffmpeg', args, { purpose: 'loop-frames' }, () =>
+    execFileAsync(
+      config.ffmpegPath,
+      args,
+      {
+        encoding: 'buffer',
+        maxBuffer: MAX_EXTRACT_BYTES,
+        timeout: Math.ceil(Math.min(180000, Math.max(30000, duration * 1000))),
+        windowsHide: true,
+      },
+    ),
   )
 
   const frameBytes = FRAME_SIZE * FRAME_SIZE
@@ -551,12 +556,16 @@ export async function analyzeVideoLoop(inputPath, { start = 0, duration = 0 } = 
   if (duration > MAX_ANALYZE_SECONDS) return null
 
   const fps = sampleFpsFor(duration)
-  const frames = await extractFrames(inputPath, { start, duration, fps })
+  const frames = await perfStage(
+    'loop.extract',
+    () => extractFrames(inputPath, { start, duration, fps }),
+    { fps, seconds: duration },
+  )
   if (frames.length < 8) return null
 
   // Un video casi estatico no tiene bucle que buscar, pero se avisa para que el
   // llamador lo trate como foto + audio (un solo fotograma) en vez de video.
-  if (isAlmostStatic(frames, fps)) {
+  if (await perfStage('loop.static', () => isAlmostStatic(frames, fps))) {
     console.log('[SS] video casi estatico: no busco bucle')
     return { almostStatic: true }
   }
@@ -564,9 +573,9 @@ export async function analyzeVideoLoop(inputPath, { start = 0, duration = 0 } = 
   // Primero el bucle global (video entero periodico). Si falla, se buscan
   // sub-clips repetidos: el cuerpo puede reciclar su ciclo aunque la boca o el
   // texto cambien en cada repeticion.
-  let loop = findLoop(frames, fps)
+  let loop = await perfStage('loop.find', () => findLoop(frames, fps))
   if (!loop) {
-    loop = findSubLoop(frames, fps)
+    loop = await perfStage('loop.findSub', () => findSubLoop(frames, fps))
     if (loop) {
       console.log(
         `[SS] sub-bucle detectado: desde ${loop.videoStart.toFixed(2)}s, ciclo ${loop.loopSeconds.toFixed(2)}s`,
