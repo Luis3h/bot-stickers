@@ -57,6 +57,17 @@ function isTikTokUrl(url) {
   }
 }
 
+// Enlaces cortos (vt./vm.): yt-dlp suele cortar la conexion con ellos, asi que
+// se intenta tikwm primero y yt-dlp queda como respaldo.
+export function isShortTikTokUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return host === 'vt.tiktok.com' || host === 'vm.tiktok.com'
+  } catch {
+    return false
+  }
+}
+
 // Post en modo foto ("slideshow"): TikTok lo sirve en /photo/<id>, no en
 // /video/<id>. yt-dlp lo rechaza ("Unsupported URL") y tikwm no devuelve un
 // video: devuelve las imagenes (`images`) y la pista de musica como `play`
@@ -476,16 +487,31 @@ export async function downloadTikTokVideo(url) {
       return await downloadWithTikwm(url, dir)
     }
 
+    const shortLink = isShortTikTokUrl(url)
+
+    if (shortLink) {
+      try {
+        return await downloadWithTikwm(url, dir)
+      } catch (error) {
+        if (error.code === 'TOO_LARGE') throw error
+        console.log(`[TIKTOK] tikwm fallo (${error.message}). Probando yt-dlp...`)
+      }
+    }
+
     let ytBuffer
     try {
       ytBuffer = await downloadWithYtDlp(url, dir)
     } catch (error) {
       if (error.code === 'TOO_LARGE') throw error
+      // Con enlace corto tikwm ya fallo antes: no se repite.
+      if (shortLink) throw error
       console.log(`[TIKTOK] yt-dlp fallo (${error.message}). Probando tikwm...`)
       return await downloadWithTikwm(url, dir)
     }
 
     if (await bufferHasVideo(ytBuffer, dir)) return ytBuffer
+
+    if (shortLink) throw new Error('yt-dlp devolvio solo audio (sin video)')
 
     console.log('[TIKTOK] yt-dlp devolvio solo audio (sin video). Probando tikwm...')
     return await downloadWithTikwm(url, dir)
