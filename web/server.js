@@ -14,7 +14,14 @@ import { sendTracked } from '../utils/outgoing.js'
 import { kvSet } from '../utils/db.js'
 import { openPollSnapshots } from '../utils/polls.js'
 import { getLines, subscribe, installConsoleCapture } from '../utils/logbus.js'
-import { listCommands } from '../utils/commands.js'
+import { listCommandNames, listCommands } from '../utils/commands.js'
+import {
+  applyChannelCommands,
+  applyChannelTagAll,
+  channelCommandsSnapshot,
+  channelSettings,
+  channelTagAll,
+} from '../utils/channel.js'
 
 const WS_OPEN = WebSocket.OPEN
 // La lista de grupos cambia poco: 5 minutos de cache evitan golpear a Baileys.
@@ -173,6 +180,20 @@ async function groupsSnapshot(getSock) {
   return groupsPending
 }
 
+function channelSnapshot() {
+  const settings = channelSettings()
+  const names = listCommandNames()
+  return {
+    enabled: settings.enabled,
+    jid: settings.jid,
+    name: settings.name,
+    tagStickers: settings.tagStickers,
+    mirrorStickers: settings.mirrorStickers,
+    tagAll: channelTagAll(),
+    commands: channelCommandsSnapshot(names),
+  }
+}
+
 function aiSnapshot() {
   const ai = config.ai || {}
   return {
@@ -287,6 +308,7 @@ function buildRoutes() {
           allowPause: panel.allowPause !== false,
         },
         ai: aiSnapshot(),
+        channel: channelSnapshot(),
         groups: groups.groups,
         groupsTotal: groups.total,
         primaryGroup: groups.primary,
@@ -461,6 +483,51 @@ function buildRoutes() {
           allowPause: panel.allowPause !== false,
         },
       })
+    } catch (error) {
+      res.status(500).json({ error: error.message })
+    }
+  })
+
+  app.post('/api/channel/config', (req, res) => {
+    try {
+      const body = req.body || {}
+      if (!body.commands || typeof body.commands !== 'object' || Array.isArray(body.commands)) {
+        return res.status(400).json({ error: 'commands debe ser un objeto' })
+      }
+      if (body.tagAll !== undefined && typeof body.tagAll !== 'boolean') {
+        return res.status(400).json({ error: 'tagAll debe ser booleano' })
+      }
+
+      const names = listCommandNames()
+      const current = channelCommandsSnapshot(names)
+      const next = {}
+      for (const name of names) {
+        const raw = body.commands[name]
+        if (raw === undefined) {
+          next[name] = current[name]
+          continue
+        }
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          return res.status(400).json({ error: `${name} debe ser un objeto` })
+        }
+        for (const key of ['tag', 'mirror']) {
+          if (raw[key] !== undefined && typeof raw[key] !== 'boolean') {
+            return res.status(400).json({ error: `${name}.${key} debe ser booleano` })
+          }
+        }
+        next[name] = {
+          tag: typeof raw.tag === 'boolean' ? raw.tag : current[name].tag,
+          mirror: typeof raw.mirror === 'boolean' ? raw.mirror : current[name].mirror,
+        }
+      }
+
+      const saved = applyChannelCommands(next, names)
+      kvSet('channelCommands', saved)
+      if (typeof body.tagAll === 'boolean') {
+        applyChannelTagAll(body.tagAll)
+        kvSet('channelTagAll', body.tagAll)
+      }
+      res.json({ ok: true, channel: channelSnapshot() })
     } catch (error) {
       res.status(500).json({ error: error.message })
     }

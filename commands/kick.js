@@ -534,7 +534,7 @@ export async function handlePendingReply(sock, message, text) {
     ? false
     : (type === 'yt' && mentionOnly) || (type === 'yt' ? looksLikeSongConfirm(text) : looksLikeConfirm(text))
   const cancel = changeRequested ? false : type === 'yt' ? looksLikeSongCancel(text) : looksLikeCancel(text)
-  const reply = (replyText) => responder(sock, message, { text: replyText })
+  const reply = (replyText) => responder(sock, message, { text: replyText }, { command: type })
 
   // En .yt cualquier otro texto con @pixelbot es una correccion. "cambiala" solo pide otra cancion:
   // se mantiene la accion pendiente y se espera el nombre o el link.

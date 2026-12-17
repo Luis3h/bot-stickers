@@ -7,10 +7,10 @@ import {
 import {
   buildSoundSticker,
   buildStaticSoundSticker,
-  sendSoundSticker,
 } from '../utils/soundsticker.js'
 import { saveSticker } from '../utils/storage.js'
 import { createStickerMedia } from '../utils/stickers.js'
+import { sendBotSoundSticker, sendBotSticker } from '../utils/channel.js'
 import { hasStickerIntent } from '../utils/intent.js'
 import {
   MAX_VIDEO_BYTES as MAX_YOUTUBE_BYTES,
@@ -177,7 +177,7 @@ async function stickerFromImage(ctx, image, saveName) {
   }
 
   try {
-    await perfStage('send', () => ctx.send(sticker, { quoted: ctx.message }))
+    await perfStage('send', () => sendBotSticker(ctx, sticker, { quoted: ctx.message }))
   } catch (error) {
     logError('No pude enviar el sticker de la imagen', error)
     await ctx.reply('No pude enviar el sticker. Intenta de nuevo.')
@@ -230,7 +230,7 @@ async function stickerFromVideo(ctx, video, saveName, prioritizeDuration, range)
 
   try {
     await perfStage('send', () =>
-      sendSoundSticker(ctx.sock, ctx.jid, parts, { quoted: ctx.message }),
+      sendBotSoundSticker(ctx, parts, { quoted: ctx.message }),
     )
   } catch (error) {
     logError('No pude enviar el sticker con sonido', error)
@@ -298,7 +298,7 @@ async function handlePhotoAudio(ctx, imageTarget, audioTarget) {
 
   try {
     await perfStage('send', () =>
-      sendSoundSticker(ctx.sock, ctx.jid, parts, { quoted: ctx.message }),
+      sendBotSoundSticker(ctx, parts, { quoted: ctx.message }),
     )
   } catch (error) {
     logError('No pude enviar el sticker con foto y audio', error)

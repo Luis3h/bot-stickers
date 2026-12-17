@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { Exif } from 'wa-sticker-formatter'
 import config from '../config.js'
 import { createStickerMedia } from '../utils/stickers.js'
+import { sendBotSticker } from '../utils/channel.js'
 import { extractText, getMentionedJids, getQuotedMessage } from '../utils/media.js'
 import { filterRenderable, graphemes, isEmojiCluster, renderEmojis } from '../utils/emoji.js'
 import { findParticipant, groupMetadata, isGroupJid } from '../utils/roles.js'
@@ -764,7 +765,7 @@ export default {
       return
     }
 
-    await ctx.send(sticker)
+    await sendBotSticker(ctx, sticker)
 
     if (removed.length) {
       const shown = removed.slice(0, 20).join(' ')

@@ -1,4 +1,5 @@
-import { buildAnimatedSticker, sendSoundSticker } from '../utils/soundsticker.js'
+import { buildAnimatedSticker } from '../utils/soundsticker.js'
+import { sendBotSoundSticker } from '../utils/channel.js'
 import {
   MAX_VIDEO_BYTES,
   downloadTikTokVideo,
@@ -74,6 +75,6 @@ export default {
       return
     }
 
-    await sendSoundSticker(ctx.sock, ctx.jid, sticker, quoted)
+    await sendBotSoundSticker(ctx, sticker, quoted)
   },
 }

@@ -97,6 +97,24 @@ export default {
     loopTrim: true,
   },
 
+  // Etiqueta "Ver canal" y copia de los stickers generados al canal de WhatsApp.
+  // El canal real vive en .env (CHANNEL_JID, CHANNEL_NAME, CHANNEL_ENABLED) para
+  // no versionarlo; el bot debe ser admin del canal.
+  // jid: 1203...@newsletter
+  channel: {
+    enabled: ['1', 'true', 'si', 'yes'].includes(
+      String(process.env.CHANNEL_ENABLED || '').trim().toLowerCase(),
+    ),
+    jid: String(process.env.CHANNEL_JID || '').trim(),
+    name: String(process.env.CHANNEL_NAME || '').trim(), // nombre visible en la etiqueta
+    tagStickers: true, // etiqueta "Reenviado" + canal en los stickers que recibe el usuario
+    mirrorStickers: true, // publica una copia del sticker nuevo en el canal
+    tagAll: true, // etiqueta todas las respuestas del bot; se cambia desde el panel
+    // Opciones por comando (tag/mirror). Se editan en el panel y se guardan en SQLite.
+    // Por defecto todos los comandos llevan la etiqueta; solo s, ss, write y tiktok se copian al canal.
+    commands: {},
+  },
+
   write: {
     font: 'Arial',
     fontFile: path.join(windowsDir, 'Fonts', 'arial.ttf'),

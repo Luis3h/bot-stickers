@@ -135,34 +135,39 @@ export function patchSoundStickerProto(protoModule = proto) {
   const originalMessageEncode = Message.encode
   const originalMessageDecode = Message.decode
   const originalStickerEncode = Message.StickerMessage.encode
+  // Baileys 7.2+ (protococktail) ya conoce StickerMessage.audioMessage y
+  // Message.audioStickerMessage; solo el Baileys viejo necesita este parche.
+  const nativeStickerAudio = 'audioMessage' in Message.StickerMessage.prototype
 
-  Message.StickerMessage.encode = function encodeStickerWithAudio(m, w) {
-    w = originalStickerEncode(m, w)
+  if (!nativeStickerAudio) {
+    Message.StickerMessage.encode = function encodeStickerWithAudio(m, w) {
+      w = originalStickerEncode(m, w)
 
-    if (m?.audioMessage != null) {
-      w.uint32(210).fork()
-      Message.AudioMessage.encode(m.audioMessage, w).ldelim()
+      if (m?.audioMessage != null) {
+        w.uint32(210).fork()
+        Message.AudioMessage.encode(m.audioMessage, w).ldelim()
+      }
+
+      return w
     }
-
-    return w
   }
 
-  Message.encode = function encodeWithSoundSticker(m, w) {
+  Message.encode = function encodeWithSoundSticker(m, w, q) {
     if (m?.stickerMessage?.audioMessage != null) {
       const { stickerMessage, ...rest } = m
-      w = originalMessageEncode(rest, w)
+      w = originalMessageEncode(rest, w, q)
       w.uint32(1074).fork()
       w.uint32(10).fork()
-      originalMessageEncode({ stickerMessage }, w).ldelim()
+      originalMessageEncode({ stickerMessage }, w, (q ?? 0) + 1).ldelim()
       return w.ldelim()
     }
 
-    return originalMessageEncode(m, w)
+    return originalMessageEncode(m, w, q)
   }
 
-  // Sin esto, Baileys descarta el audio del sticker al decodificar y el comando
-  // .mp3 (o una cita en lenguaje natural) no encuentra nada que extraer.
-  Message.decode = function decodeWithSoundSticker(r, l, e) {
+  // Sin esto, Baileys viejo descarta el audio del sticker al decodificar y el
+  // comando .mp3 (o una cita en lenguaje natural) no encuentra nada que extraer.
+  Message.decode = function decodeWithSoundSticker(r, l, e, n) {
     let raw = null
 
     try {
@@ -177,7 +182,7 @@ export function patchSoundStickerProto(protoModule = proto) {
       raw = null
     }
 
-    const message = originalMessageDecode(r, l, e)
+    const message = originalMessageDecode(r, l, e, n)
     return raw ? attachSoundStickerAudio(message, raw, protoModule) : message
   }
 

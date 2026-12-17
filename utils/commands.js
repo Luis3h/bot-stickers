@@ -82,7 +82,7 @@ function summarizeContent(content) {
   return '[mensaje enviado]'
 }
 
-function buildCtx(sock, message, parsed, { text = '', capture = null, viaAI = false } = {}) {
+function buildCtx(sock, message, parsed, { text = '', capture = null, viaAI = false, commandName = parsed.name } = {}) {
   const jid = message.key.remoteJid
 
   return {
@@ -91,6 +91,7 @@ function buildCtx(sock, message, parsed, { text = '', capture = null, viaAI = fa
     jid,
     text,
     name: parsed.name,
+    channelCommand: commandName,
     args: parsed.args || [],
     argsText: parsed.argsText || '',
     viaAI,
@@ -101,14 +102,15 @@ function buildCtx(sock, message, parsed, { text = '', capture = null, viaAI = fa
         capture.push(String(replyText))
         return { key: { id: `captured-reply-${capture.length}` } }
       }
-      return responder(sock, message, { text: replyText })
+      return responder(sock, message, { text: replyText }, { command: commandName })
     },
     send: async (content, options) => {
       // send() entrega el resultado real del comando (imagen del QR, sticker,
       // audio, encuesta...). Aunque la IA este leyendo la salida, no se puede
       // descartar: solo ctx.reply se captura para no duplicar el texto.
       if (capture) capture.push(summarizeContent(content))
-      return responder(sock, message, content, options)
+      const sendOptions = options && typeof options === 'object' ? options : {}
+      return responder(sock, message, content, { ...sendOptions, command: commandName })
     },
   }
 }
@@ -132,6 +134,20 @@ export function listCommands() {
       usage: command.usage || `${config.prefix}${command.name}`,
       ai: command.ai !== false,
     }))
+}
+
+// Todos los nombres canonicos del registro, incluido ia, para configurar el
+// canal por comando desde el panel.
+export function listCommandNames() {
+  const names = []
+  const seen = new Set()
+  for (const command of registry.values()) {
+    const name = String(command?.name || '').trim().toLowerCase()
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    names.push(name)
+  }
+  return names
 }
 
 // Limite de trabajos simultaneos (global). Los que llegan de mas esperan su turno.
@@ -221,7 +237,7 @@ async function execute(sock, message, parsed, { text = '', react = true, rateChe
   // Lo que llegó hablando (@pixelbot ...) cuenta como invocación por IA, aunque
   // se haya enrutado directo a un comando sin pasar por el modelo.
   const viaAI = !String(text || '').trim().startsWith(config.prefix)
-  const ctx = buildCtx(sock, message, parsed, { text, viaAI })
+  const ctx = buildCtx(sock, message, parsed, { text, viaAI, commandName: command.name })
 
   // La reaccion sale al instante, aunque el comando tenga que esperar un slot.
   // Se guarda la promesa para que ❌/✅ no lleguen antes que ⏳ y lo pisoteen.

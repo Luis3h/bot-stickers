@@ -1,3 +1,4 @@
+import { mirrorContent, withChannelTag, isStickerCommand } from './channel-label.js'
 import { rememberMessage } from './message-store.js'
 
 const TTL = 5 * 60 * 1000
@@ -27,8 +28,18 @@ export function isOwnSent(message) {
 }
 
 export async function sendTracked(sock, jid, content, options = {}) {
-  const message = await sock.sendMessage(jid, content, options)
+  const { command, ...sendOptions } = options || {}
+  const tagged = withChannelTag(content, command)
+  const message = await sock.sendMessage(jid, tagged, sendOptions)
   rememberSent(message)
+
+  // Los comandos de stickers copian al canal con su propio camino (asi el
+  // sticker con sonido conserva el audio). El resto solo copia si el panel lo
+  // activa para ese comando; por defecto no.
+  if (command && !isStickerCommand(command)) {
+    void mirrorContent(sock, tagged, command, jid)
+  }
+
   return message
 }
 

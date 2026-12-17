@@ -11,6 +11,8 @@ if (!fs.existsSync(file)) {
 
 const before = 'await assertSessions(lids, true);'
 const after = 'await assertSessions(lids);'
+// Baileys 7.2+ ya solo fuerza las sesiones de LIDs nuevos (newLids), no todas.
+const upstreamFixed = 'await assertSessions(newLids, true);'
 
 const source = fs.readFileSync(file, 'utf8')
 if (source.includes(after)) {
@@ -19,7 +21,11 @@ if (source.includes(after)) {
 }
 
 if (!source.includes(before)) {
-  console.log('[patch-baileys] patrón no encontrado; revisa la versión de Baileys.')
+  if (source.includes(upstreamFixed)) {
+    console.log('[patch-baileys] Baileys ya trae el arreglo LID; no hace falta parchear.')
+  } else {
+    console.log('[patch-baileys] patrón no encontrado; revisa la versión de Baileys.')
+  }
   process.exit(0)
 }
 

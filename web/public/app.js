@@ -2,6 +2,7 @@ const TOKEN_KEY = 'pixelbot.panel.token'
 const THEME_KEY = 'pixelbot.panel.theme'
 const MAX_LOG_LINES = 500
 const MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.0-flash-lite']
+let channelCommandNames = []
 // El estado tambien llega por WebSocket; este sondeo es solo un respaldo.
 const STATE_POLL_MS = 60000
 
@@ -589,6 +590,88 @@ async function savePermissions(event) {
   if (result?.ok) await refresh().catch(() => {})
 }
 
+function renderChannelCommands(commands) {
+  const container = $('#channel-commands')
+  if (!container) return
+
+  const names = Object.keys(commands || {})
+  const order = ['s', 'ss', 'write', 'tiktok']
+  names.sort((a, b) => {
+    const ia = order.indexOf(a)
+    const ib = order.indexOf(b)
+    if (ia !== -1 || ib !== -1) {
+      if (ia === -1) return 1
+      if (ib === -1) return -1
+      return ia - ib
+    }
+    return a.localeCompare(b, 'es')
+  })
+
+  channelCommandNames = names
+  container.textContent = ''
+
+  for (const name of names) {
+    const options = commands[name] || {}
+    const row = document.createElement('div')
+    row.className = 'channel-row'
+
+    const label = document.createElement('span')
+    label.className = 'channel-command'
+    const strong = document.createElement('strong')
+    strong.textContent = `.${name}`
+    label.append(strong)
+
+    const tag = document.createElement('input')
+    tag.id = `channel-${name}-tag`
+    tag.className = 'switch'
+    tag.type = 'checkbox'
+    tag.checked = options.tag !== false
+    tag.setAttribute('aria-label', `Etiqueta Reenviado en .${name}`)
+
+    const mirror = document.createElement('input')
+    mirror.id = `channel-${name}-mirror`
+    mirror.className = 'switch'
+    mirror.type = 'checkbox'
+    mirror.checked = options.mirror === true
+    mirror.setAttribute('aria-label', `Copiar al canal desde .${name}`)
+
+    row.append(label, tag, mirror)
+    container.append(row)
+  }
+}
+
+function fillChannelForm(channel) {
+  renderChannelCommands(channel?.commands || {})
+  const tagAll = $('#channel-tag-all')
+  if (tagAll) tagAll.checked = channel?.tagAll !== false
+
+  const status = $('#channel-status')
+  if (status) {
+    if (channel?.enabled) {
+      status.textContent = channel.name ? `Activo: ${channel.name}` : 'Canal activo'
+    } else {
+      status.textContent = 'Inactivo (revisa CHANNEL_* en .env)'
+    }
+  }
+}
+
+async function saveChannelConfig(event) {
+  event.preventDefault()
+  const commands = {}
+  for (const name of channelCommandNames) {
+    commands[name] = {
+      tag: $(`#channel-${name}-tag`).checked,
+      mirror: $(`#channel-${name}-mirror`).checked,
+    }
+  }
+  const result = await postJson('/api/channel/config', {
+    tagAll: $('#channel-tag-all').checked,
+    commands,
+  })
+  toast('Canal actualizado', 'ok')
+  if (result?.channel) fillChannelForm(result.channel)
+}
+
 function logLine(entry) {
   const line = typeof entry === 'string' ? entry : String(entry?.line ?? '')
   const level = typeof entry === 'string' ? 'log' : String(entry?.level || 'log')
@@ -712,6 +795,7 @@ async function refresh() {
     renderStatus(status.value)
     renderGroups(status.value)
     if (status.value.ai) fillAiForm(status.value.ai)
+    if (status.value.channel) fillChannelForm(status.value.channel)
   }
   if (stats.status === 'fulfilled') renderStats(stats.value)
   if (tools.status === 'fulfilled') {
@@ -855,6 +939,13 @@ function bindEvents() {
   $('#permissions-form').addEventListener('submit', (event) => {
     event.preventDefault()
     savePermissions(event).catch(() => {
+      // apiFetch ya mostró el error.
+    })
+  })
+
+  $('#channel-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    saveChannelConfig(event).catch(() => {
       // apiFetch ya mostró el error.
     })
   })

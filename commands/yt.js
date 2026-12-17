@@ -260,18 +260,23 @@ async function sendSongCard(sock, message, song, cover) {
 
   try {
     if (coverJpeg) {
-      return await responder(sock, message, {
-        image: coverJpeg,
-        caption,
-        mimetype: 'image/jpeg',
-      })
+      return await responder(
+        sock,
+        message,
+        {
+          image: coverJpeg,
+          caption,
+          mimetype: 'image/jpeg',
+        },
+        { command: 'yt' },
+      )
     }
-    return await responder(sock, message, { text: caption })
+    return await responder(sock, message, { text: caption }, { command: 'yt' })
   } catch (error) {
     console.log(`[WARN] No pude enviar la portada de .yt: ${error.message}`)
 
     try {
-      return await responder(sock, message, { text: caption })
+      return await responder(sock, message, { text: caption }, { command: 'yt' })
     } catch (fallbackError) {
       console.log(`[ERROR] No pude enviar la info de .yt: ${fallbackError.message}`)
       return null
@@ -329,7 +334,7 @@ async function downloadAndSendYt(sock, message, action, reply) {
   if (!jid) return
 
   // Los avisos citan la petición original de la canción, no el "sí".
-  const sendOptions = songReplyOptions(action)
+  const sendOptions = { ...songReplyOptions(action), command: 'yt' }
   const replyToRequest = (text) =>
     sendOptions.quoted ? sendTracked(sock, jid, { text }, sendOptions) : reply(text)
 

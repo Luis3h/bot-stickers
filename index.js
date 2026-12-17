@@ -16,6 +16,7 @@ import { detectAiTrigger } from './utils/ai.js'
 import { handleMessage, invokeCommand } from './utils/commands.js'
 import { closeDb, initDb } from './utils/db.js'
 import { handleParticipantsUpdate } from './utils/groups.js'
+import { loadChannelCommands } from './utils/channel.js'
 import { recordActivity, setConnection, startHeartbeat } from './utils/health.js'
 import { hasExtractAudioIntent } from './utils/intent.js'
 import { installConsoleCapture } from './utils/logbus.js'
@@ -46,6 +47,7 @@ for (const dir of [config.paths.auth, config.paths.temp, config.paths.stickers])
 
 cleanTemp()
 initDb()
+loadChannelCommands()
 
 // Baileys no trae los campos de los sound stickers: se parchean encode/decode
 // al arrancar para poder leer el audio de un sticker citado (comando .mp3).

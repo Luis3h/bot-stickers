@@ -224,7 +224,7 @@ test('sticker normal: sigue decodificando igual y sin audio inventado', () => {
   const decoded = proto.Message.decode(proto.Message.encode(plain).finish())
 
   assert.equal(decoded.stickerMessage?.url, plain.stickerMessage.url)
-  assert.equal(decoded.stickerMessage?.audioMessage, undefined)
+  assert.equal(decoded.stickerMessage?.audioMessage ?? null, null)
   assert.equal(soundStickerAudioBytes(proto.Message.encode(plain).finish()), null)
 })
 

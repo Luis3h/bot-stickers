@@ -370,6 +370,24 @@
     }
     .tool-badge.ai { color: var(--secondary); border-color: rgba(208, 188, 255, .30); background: rgba(87, 27, 193, .20); }
 
+    .channel-table { display: flex; flex-direction: column; gap: 2px; }
+    .channel-commands {
+      display: flex; flex-direction: column; gap: 2px;
+      max-height: 360px; overflow-y: auto; padding-right: 4px;
+    }
+    .channel-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) 140px 140px; align-items: center;
+      gap: 12px; padding: 8px 0; font-size: 13px;
+    }
+    .channel-row.channel-head {
+      padding-top: 0; padding-bottom: 4px; border-bottom: 1px dashed var(--outline-variant);
+      color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+    }
+    .channel-row .switch { justify-self: center; }
+    .channel-command { display: flex; flex-direction: column; gap: 2px; }
+    .channel-command strong { font-family: var(--mono); font-size: 12px; font-weight: 500; }
+    .channel-command small { color: var(--muted); font-size: 11px; }
+
     .empty { margin: 0; color: var(--muted); font-size: 12px; }
 
     #toast {
@@ -419,6 +437,8 @@
       .kpis { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
       .top-actions { width: 100%; }
+      .channel-row { grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 8px; }
+      .channel-row.channel-head { font-size: 10px; }
     }
   </style>
 </head>
@@ -676,6 +696,28 @@
               </form>
             </section>
           </div>
+
+          <section class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="card-icon">📡</span><h2>Canal de WhatsApp</h2></div>
+              <span id="channel-status" class="hint">—</span>
+            </div>
+            <form id="channel-form">
+              <div class="switch-row">
+                <span>Etiquetar todas las respuestas ("Reenviado" + canal)</span>
+                <input id="channel-tag-all" class="switch" type="checkbox" checked aria-label="Etiquetar todas las respuestas con el canal">
+              </div>
+              <div class="channel-table">
+                <div class="channel-row channel-head">
+                  <span>Comando</span>
+                  <span>Etiqueta "Reenviado"</span>
+                  <span>Copiar al canal</span>
+                </div>
+                <div id="channel-commands" class="channel-commands"></div>
+              </div>
+              <div class="form-actions"><button class="btn primary" type="submit">Guardar</button></div>
+            </form>
+          </section>
 
           <section class="card">
             <div class="card-head"><h2>Herramientas de IA</h2><span id="tools-count" class="hint"></span></div>

@@ -1,6 +1,6 @@
 {
   "name": "bot-stickers",
-  "version": "3.10.0",
+  "version": "3.11.0",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -20,7 +20,7 @@
     "node": ">=20.12.0"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "7.0.2",
+    "@whiskeysockets/baileys": "7.2.3",
     "better-sqlite3": "^11.10.0",
     "express": "^4.22.3",
     "opentype.js": "^2.0.0",

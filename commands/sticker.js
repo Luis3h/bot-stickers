@@ -1,5 +1,6 @@
 import { downloadMedia, resolveMedia } from '../utils/media.js'
 import { createStickerMedia } from '../utils/stickers.js'
+import { sendBotSticker } from '../utils/channel.js'
 import { extractFirstFrame } from '../utils/ffmpeg.js'
 
 export default {
@@ -47,6 +48,6 @@ export default {
       return
     }
 
-    await ctx.send(sticker)
+    await sendBotSticker(ctx, sticker)
   },
 }
