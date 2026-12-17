@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import tiktok from '../commands/tiktok.js'
 import {
+  createSpacedQueue,
   extractTikTokUrl,
   fetchWithRetry,
   isShortTikTokUrl,
@@ -176,4 +177,44 @@ test('isShortTikTokUrl: solo vt. y vm. van primero por tikwm', () => {
   assert.equal(isShortTikTokUrl('https://www.tiktok.com/@_/video/7715314370300972309'), false)
   assert.equal(isShortTikTokUrl('https://www.tiktok.com/@_/photo/7715314370300972309'), false)
   assert.equal(isShortTikTokUrl('no es una url'), false)
+})
+
+test('createSpacedQueue: ejecuta en serie y respeta el intervalo minimo', async () => {
+  const enqueue = createSpacedQueue(60)
+  const starts = []
+  let active = 0
+  let maxActive = 0
+
+  await Promise.all(
+    [1, 2, 3].map(() =>
+      enqueue(async () => {
+        starts.push(Date.now())
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        active -= 1
+      }),
+    ),
+  )
+
+  assert.equal(starts.length, 3)
+  assert.equal(maxActive, 1, 'no debe haber dos solicitudes a la vez')
+  for (let i = 1; i < starts.length; i += 1) {
+    assert.ok(
+      starts[i] - starts[i - 1] >= 50,
+      `el intervalo entre solicitudes fue de ${starts[i] - starts[i - 1]} ms`,
+    )
+  }
+})
+
+test('createSpacedQueue: un fallo no rompe la fila', async () => {
+  const enqueue = createSpacedQueue(1)
+
+  const failed = enqueue(async () => {
+    throw new Error('boom')
+  })
+  const next = enqueue(async () => 'ok')
+
+  await assert.rejects(failed, /boom/)
+  assert.equal(await next, 'ok')
 })

@@ -36,6 +36,32 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+// tikwm limita a 1 solicitud por segundo por IP. Todo el trafico del proceso
+// pasa por esta fila para no chocar con el limite y quemar reintentos contra
+// el: varias descargas a la vez (usuarios distintos o reintentos) se espacian
+// en vez de disparar en paralelo.
+export function createSpacedQueue(minIntervalMs) {
+  let chain = Promise.resolve()
+  let lastStart = 0
+
+  return function enqueue(task) {
+    const run = chain.then(async () => {
+      const wait = lastStart + minIntervalMs - Date.now()
+      if (wait > 0) await delay(wait)
+      lastStart = Date.now()
+      return task()
+    })
+    chain = run.then(
+      () => {},
+      () => {},
+    )
+    return run
+  }
+}
+
+const TIKWM_MIN_INTERVAL_MS = 1100
+const enqueueTikwmRequest = createSpacedQueue(TIKWM_MIN_INTERVAL_MS)
+
 function tooLargeError() {
   const error = new Error('El video es demasiado grande')
   error.code = 'TOO_LARGE'
@@ -463,6 +489,8 @@ async function fetchTikwmData(url) {
         headers: API_HEADERS,
         timeout: 30000,
         stats,
+        fetchImpl: (requestUrl, options) =>
+          enqueueTikwmRequest(() => fetch(requestUrl, options)),
       })
       status = result.status
       return result
@@ -597,6 +625,49 @@ async function downloadWithTikwm(url, dir) {
   throw lastError
 }
 
+async function downloadTikTokOnce(url, dir) {
+  if (isPhotoUrl(url)) {
+    console.log('[TIKTOK] Es un post de fotos (/photo/): yt-dlp no lo soporta, voy directo a tikwm...')
+    return await downloadWithTikwm(url, dir)
+  }
+
+  const shortLink = isShortTikTokUrl(url)
+
+  if (shortLink) {
+    try {
+      return await downloadWithTikwm(url, dir)
+    } catch (error) {
+      if (error.code === 'TOO_LARGE') throw error
+      console.log(`[TIKTOK] tikwm fallo (${error.message}). Probando yt-dlp...`)
+    }
+  }
+
+  let ytBuffer
+  try {
+    ytBuffer = await downloadWithYtDlp(url, dir)
+  } catch (error) {
+    if (error.code === 'TOO_LARGE') throw error
+    // Con enlace corto tikwm ya fallo antes: no se repite.
+    if (shortLink) throw error
+    console.log(`[TIKTOK] yt-dlp fallo (${error.message}). Probando tikwm...`)
+    return await downloadWithTikwm(url, dir)
+  }
+
+  if (await bufferHasVideo(ytBuffer, dir)) return ytBuffer
+
+  if (shortLink) throw new Error('yt-dlp devolvio solo audio (sin video)')
+
+  console.log('[TIKTOK] yt-dlp devolvio solo audio (sin video). Probando tikwm...')
+  return await downloadWithTikwm(url, dir)
+}
+
+const ATTEMPTS = 2
+const RETRY_DELAY_MS = 2000
+// Un fallo rapido suele ser transitorio (DNS, red, limite del espejo) y un
+// reintento lo resuelve, que es lo mismo que hacia el usuario a mano. Si el
+// intento ya duro minutos, reintentar solo duplica la espera.
+const RETRY_MAX_ATTEMPT_MS = 90000
+
 export async function downloadTikTokVideo(url) {
   assertAllowedDownloadUrl(url)
   if (!isTikTokUrl(url)) {
@@ -605,46 +676,31 @@ export async function downloadTikTokVideo(url) {
     throw error
   }
 
-  fs.mkdirSync(config.paths.temp, { recursive: true })
-  const dir = fs.mkdtempSync(path.join(config.paths.temp, 'tiktok-'))
+  let lastError
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    fs.mkdirSync(config.paths.temp, { recursive: true })
+    const dir = fs.mkdtempSync(path.join(config.paths.temp, 'tiktok-'))
+    const startedAt = Date.now()
 
-  try {
-    if (isPhotoUrl(url)) {
-      console.log('[TIKTOK] Es un post de fotos (/photo/): yt-dlp no lo soporta, voy directo a tikwm...')
-      return await downloadWithTikwm(url, dir)
-    }
-
-    const shortLink = isShortTikTokUrl(url)
-
-    if (shortLink) {
-      try {
-        return await downloadWithTikwm(url, dir)
-      } catch (error) {
-        if (error.code === 'TOO_LARGE') throw error
-        console.log(`[TIKTOK] tikwm fallo (${error.message}). Probando yt-dlp...`)
-      }
-    }
-
-    let ytBuffer
     try {
-      ytBuffer = await downloadWithYtDlp(url, dir)
+      return await downloadTikTokOnce(url, dir)
     } catch (error) {
-      if (error.code === 'TOO_LARGE') throw error
-      // Con enlace corto tikwm ya fallo antes: no se repite.
-      if (shortLink) throw error
-      console.log(`[TIKTOK] yt-dlp fallo (${error.message}). Probando tikwm...`)
-      return await downloadWithTikwm(url, dir)
+      lastError = error
+      const fatal = error.code === 'TOO_LARGE' || error.code === 'BAD_URL'
+      if (fatal || attempt >= ATTEMPTS || Date.now() - startedAt > RETRY_MAX_ATTEMPT_MS) {
+        throw error
+      }
+    } finally {
+      removeTempDir(dir)
     }
 
-    if (await bufferHasVideo(ytBuffer, dir)) return ytBuffer
-
-    if (shortLink) throw new Error('yt-dlp devolvio solo audio (sin video)')
-
-    console.log('[TIKTOK] yt-dlp devolvio solo audio (sin video). Probando tikwm...')
-    return await downloadWithTikwm(url, dir)
-  } finally {
-    removeTempDir(dir)
+    console.log(
+      `[TIKTOK] Fallo el intento ${attempt} (${lastError.message}). Reintento en ${RETRY_DELAY_MS} ms...`,
+    )
+    await delay(RETRY_DELAY_MS)
   }
+
+  throw lastError
 }
 
 export { MAX_VIDEO_BYTES }
