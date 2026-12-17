@@ -1162,12 +1162,12 @@ Fecha: 2026-12-10
 
 ### Problema
 
-Después del modo camaleón, en el grupo el bot contestaba mensajes donde nadie lo mencionaba, incluso stickers o mensajes vacíos. Además la reacción de "listo" salía como letras raras (`âœ…`) en vez de un check.
+Después del modo camaleón, en el grupo el bot contestaba mensajes donde nadie lo mencionaba, incluso stickers o mensajes vacíos. Además la reacción de "listo" salía como letras raras en vez de un check.
 
 ### Causa
 
 - `utils/commands.js` (`classifyMessage`): si no había mención ni prefijo, mandaba **todo** a `ia` cuando `canRespond` era verdadero. Como hay `onlyGroupJid`, eso significaba responder cada mensaje del grupo.
-- `utils/commands.js` tenía mojibake en las constantes de reacción: `DONE = 'âœ…'` y `FAILED = 'âŒ'` (UTF-8 leído como Latin-1), así que WhatsApp mostraba basura. También había acentos corruptos en comentarios y regex.
+- `utils/commands.js` tenía mojibake en las constantes de reacción (UTF-8 leído como Latin-1), así que WhatsApp mostraba basura. También había acentos corruptos en comentarios y regex.
 
 ### Decisión
 
@@ -1186,7 +1186,7 @@ Nuevos: `test/encoding.test.mjs`.
 - `npm test` → 39 tests pasan.
 - `classifyMessage(sock, {texto: 'hola'}, 'hola')` → `null`.
 - `classifyMessage(sock, {texto: '@pixelbot hola'}, '@pixelbot hola')` → `{ name: 'ia' }`.
-- Reacciones enviadas como `✅`/`❌` (ya no como `âœ…`).
+- Reacciones enviadas como `✅`/`❌` (ya no como texto mojibake).
 
 ## 31. Responder también al citar un mensaje del bot
 
