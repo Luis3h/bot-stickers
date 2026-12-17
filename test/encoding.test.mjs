@@ -10,8 +10,8 @@ import path from 'node:path'
 // de control tipo U+FFFD nunca son legitimos.
 
 const root = path.resolve(import.meta.dirname, '..')
-const dirs = ['utils', 'commands', 'scripts', 'web', 'test']
-const files = ['index.js', 'config.js'].map((name) => path.join(root, name))
+const dirs = ['utils', 'commands', 'scripts', 'web', 'test', 'docs']
+const files = ['index.js', 'config.js', 'README.md', 'PLAN.md', 'AGENTS.md', 'LICENSE'].map((name) => path.join(root, name))
 
 function walk(dir) {
   if (!fs.existsSync(dir)) return
