@@ -38,7 +38,7 @@ Está pensado para **Windows** y se ejecuta desde PowerShell o la terminal del s
   </tr>
   <tr>
     <td><img src="assets/capturas/ia-bienvenida.png" width="420" alt="La IA generando la bienvenida"></td>
-    <td><img src="assets/capturas/bienvenida-grupo.png" width="420" alt="Tarjeta de bienvenida del grupo"></td>
+    <td></td>
   </tr>
 </table>
 
