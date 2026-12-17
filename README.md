@@ -3,15 +3,17 @@
 Bot personal de WhatsApp para crear stickers, descargar videos y música, y jugar con una IA en los grupos.
 
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520.12-339933?logo=node.js&logoColor=white)
-![Baileys](https://img.shields.io/badge/Baileys-7.0.2-25D366?logo=whatsapp&logoColor=white)
+![Baileys](https://img.shields.io/badge/Baileys-7.2.3-25D366?logo=whatsapp&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
 ![Licencia](https://img.shields.io/badge/Licencia-Propietaria-lightgrey)
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-3.10.0-blue)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-3.11.0-blue)
 
 ## Índice
 
 - [¿Qué es PixelBot?](#qué-es-pixelbot)
 - [Capturas](#capturas)
+- [Estilos de QR](#estilos-de-qr)
+- [Estilos de write](#estilos-de-write)
 - [Funciones](#funciones)
 - [Instalación rápida](#instalación-rápida)
 - [Comandos](#comandos)
@@ -38,9 +40,28 @@ Está pensado para **Windows** y se ejecuta desde PowerShell o la terminal del s
     <td><img src="assets/capturas/ia-bienvenida.png" width="420" alt="La IA generando la bienvenida"></td>
     <td><img src="assets/capturas/bienvenida-grupo.png" width="420" alt="Tarjeta de bienvenida del grupo"></td>
   </tr>
+</table>
+
+## Estilos de `.qr`
+
+23 estilos: el clásico con marco azul noche y 22 diseños full-bleed (Instagram, neón, circular, líquido, degradado, foto, azul, verde, insignia, memphis, 3D, app, mosaico, hexágonos, visor, cyber, oro, punteado, mancha, sombra, tech y bicolor).
+
+![Showcase de los 23 estilos de .qr](assets/qr-styles-showcase.png)
+
+## Estilos de `.write`
+
+6 estilos Brat para stickers de texto. Se elige por número o nombre y el texto va después.
+
+<table>
   <tr>
-    <td><img src="assets/capturas/ss-tiktok.png" width="220" alt=".ss convirtiendo un TikTok en sticker"></td>
-    <td></td>
+    <td align="center"><img src="assets/write-styles/01-blanco.png" width="160" alt="Estilo blanco"><br><strong>1. Blanco</strong><br><code>.write 1 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/02-verde.png" width="160" alt="Estilo verde"><br><strong>2. Verde</strong><br><code>.write 2 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/03-remix.png" width="160" alt="Estilo remix"><br><strong>3. Remix</strong><br><code>.write 3 Hola PixelBot</code></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/write-styles/04-tachado.png" width="160" alt="Estilo tachado"><br><strong>4. Tachado</strong><br><code>.write 4 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/05-sweat.png" width="160" alt="Estilo sweat"><br><strong>5. Sweat</strong><br><code>.write 5 Hola PixelBot</code></td>
+    <td align="center"><img src="assets/write-styles/06-colores.webp" width="160" alt="Estilo colores animado"><br><strong>6. Colores</strong><br><code>.write 6 Hola PixelBot</code></td>
   </tr>
 </table>
 
