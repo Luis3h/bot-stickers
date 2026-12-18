@@ -7,6 +7,7 @@ import express from 'express'
 import { WebSocketServer, WebSocket } from 'ws'
 
 import config from '../config.js'
+import { shouldOpenPanelBrowser } from '../utils/platform.js'
 import { healthStatus } from '../utils/health.js'
 import { memoryStats, setEvilMode } from '../utils/memory.js'
 import { statsSnapshot } from '../utils/stats.js'
@@ -63,18 +64,6 @@ function tokenFromHeader(req) {
 
 function tokenFromUrl(url) {
   return url?.searchParams?.get('token') || ''
-}
-
-// El navegador solo se abre en un arranque normal del panel: nunca bajo
-// `npm test` ni cuando se pide explicitamente no abrirlo.
-function shouldOpenPanelBrowser() {
-  const flag = String(process.env.NO_OPEN_PANEL || '').trim().toLowerCase()
-  if (['1', 'true', 'yes', 'on'].includes(flag)) return false
-  if (process.env.NODE_TEST_CONTEXT) return false
-  if (process.env.NODE_ENV === 'test') return false
-  if (process.env.npm_lifecycle_event === 'test') return false
-  if (process.argv.some((arg) => arg === '--test' || arg.startsWith('--test-'))) return false
-  return true
 }
 
 function panelUrl(host, port, token) {

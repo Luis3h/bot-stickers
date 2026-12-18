@@ -378,7 +378,7 @@ if (typeof tempCleanupTimer.unref === 'function') tempCleanupTimer.unref()
 if (config.panel?.enabled !== false) {
   startPanel({
     getSock: () => currentSock,
-    openBrowser: true,
+    openBrowser: config.panel?.openBrowser !== false,
     sendCommand: async (jid, name, argsText) => {
       if (!currentSock) return { ok: false, output: 'El bot no esta conectado.' }
       const fakeMessage = {

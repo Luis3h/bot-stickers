@@ -2,8 +2,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { detectPlatform, resolveWriteFonts } from './utils/platform.js'
+
 const root = path.dirname(fileURLToPath(import.meta.url))
-const windowsDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows'
+const platform = detectPlatform()
+const writeFonts = resolveWriteFonts({ platformInfo: platform })
 
 // Las copias de seguridad incluyen auth/, .env y la base de datos, asi que no
 // deben vivir dentro del proyecto: si el proyecto esta en OneDrive (o en otra
@@ -116,10 +119,10 @@ export default {
   },
 
   write: {
-    font: 'Arial',
-    fontFile: path.join(windowsDir, 'Fonts', 'arial.ttf'),
-    emojiFont: 'Segoe UI Emoji',
-    emojiFontFile: path.join(windowsDir, 'Fonts', 'seguiemj.ttf'),
+    font: writeFonts.font,
+    fontFile: writeFonts.fontFile,
+    emojiFont: writeFonts.emojiFont,
+    emojiFontFile: writeFonts.emojiFontFile,
     maxChars: 300,
     // .write: margen seguro del lienzo 512x512 y ajustes del sticker animado (estilo 6).
     padding: 28,
@@ -335,6 +338,7 @@ export default {
     host: '127.0.0.1',
     port: 8787,
     tokenEnv: 'PANEL_TOKEN',
+    openBrowser: platform.isWindows,
     allowSend: true,
     allowCommands: true,
     allowPause: true,
