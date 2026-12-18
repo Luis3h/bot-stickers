@@ -1,16 +1,16 @@
 # Mejoras pendientes
 
-Sugerencias registradas el 2026-12-18 para futuras sesiones. Los bloques 2 y 6 ya están implementados; el resto sigue pendiente.
+Sugerencias registradas el 2026-12-18 para futuras sesiones. Los bloques 1, 2 y 6 ya están implementados; el resto sigue pendiente.
 
 Se pueden tomar en cualquier orden; cada bloque es independiente salvo donde se indique.
 
 ## 1. Supervisión del proceso
 
-- [ ] En `index.js`, que `uncaughtException` registre el error y salga con código distinto de 0
+- [x] En `index.js`, que `uncaughtException` registre el error y salga con código distinto de 0
       (hoy solo loguea y el proceso sigue vivo en estado indefinido).
-- [ ] Crear un watchdog portable que reemplace `scripts/watchdog.ps1` en Linux/Termux,
+- [x] Crear un watchdog portable que reemplace `scripts/watchdog.ps1` en Linux/Termux,
       con variantes para bash, pm2 y systemd.
-- [ ] Criterio de aceptación: matar el proceso a la fuerza y verificar que el watchdog lo
+- [x] Criterio de aceptación: matar el proceso a la fuerza y verificar que el watchdog lo
       levanta de nuevo en las tres plataformas.
 
 ## 2. Verificación de dependencias al arranque
