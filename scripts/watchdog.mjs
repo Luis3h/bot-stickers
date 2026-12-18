@@ -111,6 +111,32 @@ function today() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
+const LOG_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
+const LOG_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000
+
+// Borra los logs de más de `maxAgeMs` (14 días por defecto), igual que hace el
+// watchdog de PowerShell. Devuelve cuántos archivos eliminó.
+export function clearOldLogs(logDir, { maxAgeMs = LOG_RETENTION_MS, now = Date.now() } = {}) {
+  let removed = 0
+  try {
+    for (const entry of fs.readdirSync(logDir)) {
+      if (!entry.endsWith('.log')) continue
+      const file = path.join(logDir, entry)
+      try {
+        const stat = fs.statSync(file)
+        if (stat.isFile() && now - stat.mtimeMs > maxAgeMs) {
+          fs.rmSync(file, { force: true })
+          removed += 1
+        }
+      } catch {
+      }
+    }
+  } catch {
+    // Todavía no hay logs o el directorio no se puede leer: no es crítico.
+  }
+  return removed
+}
+
 function logLine(logDir, message) {
   const line = `${new Date().toISOString()} [WATCHDOG] ${message}`
   console.log(line)
@@ -148,6 +174,7 @@ export function runWatchdog(options) {
   let startedAt = 0
   let restartTimer = null
   let nextCheck = 0
+  let nextCleanup = 0
   let stopping = false
 
   const log = (message) => logLine(options.logDir, message)
@@ -171,27 +198,41 @@ export function runWatchdog(options) {
     const fd = fs.openSync(logFile, 'a')
 
     log(`arrancando: ${options.command}`)
-    child = spawn(options.command, {
+    const current = spawn(options.command, {
       cwd: ROOT,
       shell: true,
       stdio: ['ignore', fd, fd],
       detached: process.platform !== 'win32',
     })
     fs.closeSync(fd)
+    child = current
     startedAt = Date.now()
     nextCheck = startedAt + options.checkMs
 
-    child.on('exit', (code, signal) => {
+    current.on('exit', (code, signal) => {
+      if (child !== current) return
       child = null
       if (stopping) return
       log(`proceso terminó (código=${code ?? signal})`)
       scheduleRestart()
     })
 
-    child.on('error', (error) => log(`no pude arrancar: ${error.message}`))
+    current.on('error', (error) => {
+      log(`no pude arrancar: ${error.message}`)
+      // Si falló el spawn no hay proceso ni evento 'exit': hay que reprogramar
+      // el intento o la supervisión queda muerta en silencio.
+      if (current.pid === undefined && child === current) {
+        child = null
+        scheduleRestart()
+      }
+    })
   }
 
   function checkHealth() {
+    if (Date.now() >= nextCleanup) {
+      nextCleanup = Date.now() + LOG_CLEANUP_INTERVAL_MS
+      clearOldLogs(options.logDir)
+    }
     if (!child || Date.now() < nextCheck) return
     nextCheck = Date.now() + options.checkMs
 

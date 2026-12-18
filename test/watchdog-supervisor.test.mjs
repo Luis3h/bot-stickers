@@ -158,3 +158,48 @@ process.exit(1)
   const attempts = readPids(dir).length
   assert.ok(attempts <= 8, `demasiados relanzamientos seguidos: ${attempts}`)
 })
+
+function readLog(dir) {
+  try {
+    const logs = path.join(dir, 'logs')
+    return fs
+      .readdirSync(logs)
+      .map((file) => fs.readFileSync(path.join(logs, file), 'utf8'))
+      .join('\n')
+  } catch {
+    return ''
+  }
+}
+
+test(
+  'si el comando no puede arrancar, reintenta en vez de quedar sin supervisión',
+  { skip: process.platform !== 'win32' && 'ComSpec inválido solo aplica en Windows' },
+  async (t) => {
+    const dir = makeTemp()
+    const child = spawn(
+      process.execPath,
+      [
+        watchdog,
+        '--health', path.join(dir, 'health.json'),
+        '--log-dir', path.join(dir, 'logs'),
+        '--check-ms', '300',
+        '--backoff', '200,200',
+      ],
+      {
+        cwd: root,
+        stdio: 'ignore',
+        env: { ...process.env, ComSpec: path.join(dir, 'cmd-inexistente.exe') },
+      },
+    )
+    t.after(() => {
+      stopWatchdog(child)
+      fs.rmSync(dir, { recursive: true, force: true })
+    })
+
+    await waitFor(
+      () => (readLog(dir).match(/reintento en/g) || []).length >= 1,
+      'reintento tras fallo de arranque',
+      10000,
+    )
+  },
+)
