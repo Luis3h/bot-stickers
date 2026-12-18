@@ -29,6 +29,7 @@ import {
   handlePollUpdateMessage,
   handleReactionEvent,
 } from './utils/poll-reactions.js'
+import { registerProcessHandlers } from './utils/process-handlers.js'
 import { logBotAdminStatus } from './utils/roles.js'
 import { runBackup } from './scripts/backup.mjs'
 import { startScheduler, stopScheduler } from './utils/scheduler.js'
@@ -306,13 +307,10 @@ async function start() {
   return sock
 }
 
-process.on('uncaughtException', (error) => {
-  console.log('[ERROR] Error no controlado:', error)
-})
-
-process.on('unhandledRejection', (error) => {
-  console.log('[ERROR] Promesa rechazada sin manejar:', error)
-})
+// Un error no controlado deja el proceso en estado indefinido: se registra y
+// se sale con código != 0 para que el watchdog lo relance. Un rechazo sin
+// manejar solo se registra (el bot sigue vivo).
+registerProcessHandlers({ shutdownFatal: shutdown })
 
 const terminal = readline.createInterface({ input: process.stdin, output: process.stdout })
 
@@ -349,7 +347,7 @@ terminal.on('line', async (line) => {
   }
 })
 
-function shutdown() {
+function shutdown(exitCode = 0) {
   clearInterval(tempCleanupTimer)
   try {
     stopPanel()
@@ -364,11 +362,11 @@ function shutdown() {
   } catch {
   }
   cleanTemp()
-  process.exit(0)
+  process.exit(exitCode)
 }
 
-process.once('SIGINT', shutdown)
-process.once('SIGTERM', shutdown)
+process.once('SIGINT', () => shutdown(0))
+process.once('SIGTERM', () => shutdown(0))
 
 console.log('Iniciando bot de stickers...')
 checkDependencies()
