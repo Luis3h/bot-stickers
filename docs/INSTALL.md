@@ -109,6 +109,36 @@ Abre `.env` y completa al menos `GEMINI_API_KEY`. Las demás claves son opcional
 npm start
 ```
 
+## Linux y Termux (Android)
+
+En Termux el instalador es el equivalente al de Windows:
+
+```bash
+pkg install -y git
+git clone https://github.com/Luis3h/bot-stickers.git
+cd bot-stickers
+bash scripts/install-termux.sh
+```
+
+Comprueba Termux y Node 20.12+, instala `nodejs`, `ffmpeg`, `python`, `git` y
+`build-essential`, actualiza `yt-dlp` y `edge-tts` por pip, corre `npm install`
+(que parchea Baileys) y crea `.env` desde `.env.example` si no existe.
+
+Para solo comprobar el entorno:
+
+```bash
+bash scripts/install-termux.sh --check
+```
+
+En Linux de escritorio instala Node, FFmpeg, yt-dlp y Python con tu gestor de
+paquetes y luego corre `npm install`.
+
+Notas de portabilidad:
+
+- Las fuentes de `.write` se detectan por plataforma; si no hay ninguna en el
+  sistema se usa la Noto Sans incluida en `assets/fonts/`.
+- El panel web no abre el navegador automáticamente fuera de Windows.
+
 ## Conectar WhatsApp
 
 1. Con `npm start` corriendo, la terminal muestra un QR y lo guarda también en `qr.png` (en la raíz del proyecto).

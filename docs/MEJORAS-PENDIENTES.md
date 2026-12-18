@@ -1,6 +1,6 @@
 # Mejoras pendientes
 
-Sugerencias registradas el 2026-12-18 para futuras sesiones. Los bloques 1, 2 y 6 ya están implementados; el resto sigue pendiente.
+Sugerencias registradas el 2026-12-18 para futuras sesiones. Los bloques 1, 2 y 6 ya están implementados; del bloque 3 está el código y los tests, pendiente la prueba manual en Android. El resto sigue pendiente.
 
 Se pueden tomar en cualquier orden; cada bloque es independiente salvo donde se indique.
 
@@ -24,13 +24,13 @@ Se pueden tomar en cualquier orden; cada bloque es independiente salvo donde se 
 
 ## 3. Portabilidad (Linux/Termux)
 
-- [ ] En `config.js`, detectar plataforma (`process.env.PREFIX` para Termux,
+- [x] En `config.js`, detectar plataforma (`process.env.PREFIX` para Termux,
       `os.platform()` para el resto) y elegir `fontFile` con fallback a una fuente
       incluida en `assets/`.
-- [ ] Desactivar `openBrowser` fuera de Windows.
-- [ ] Crear `scripts/install-termux.sh` (dependencias del sistema, npm install, patch de Baileys).
+- [x] Desactivar `openBrowser` fuera de Windows.
+- [x] Crear `scripts/install-termux.sh` (dependencias del sistema, npm install, patch de Baileys).
 - [ ] Criterio de aceptación: `npm start` arranca en Termux sin rutas de Windows ni errores
-      por fuente o navegador ausente.
+      por fuente o navegador ausente. (pendiente: prueba manual en un Android físico)
 
 ## 4. Anti-baneo de envíos
 

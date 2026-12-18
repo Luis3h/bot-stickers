@@ -47,7 +47,7 @@ También se aceptan los nombres `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY` y `OMN
 | `sticker` | Tipo, tamaño máximo, duración, FPS y calidad de los stickers | `crop`, 1 MB, 10 s, 15 fps, 80 |
 | `soundSticker.loopTrim` | Recorta bucles en `.ss` conservando el audio | `true` |
 | `channel` | Etiqueta "Ver canal" y copia de los stickers generados al canal (JID y nombre en `.env`) | apagado |
-| `write` | Fuente, emoji, máximo de caracteres y ajustes del sticker animado de `.write` | Arial / Segoe UI Emoji |
+| `write` | Fuente, emoji, máximo de caracteres y ajustes del sticker animado de `.write` | Arial en Windows; Noto Sans incluida como reserva |
 | `tiktok.fallbackApi` | API de respaldo para TikTok | `tikwm.com` |
 | `tts` | Voz, ritmo, volumen, tono, duración máxima y respaldo Gemini TTS | `es-MX-JorgeNeural` |
 | `concurrency` | Trabajos pesados y ligeros simultáneos en todo el bot | 3 / 4 |
@@ -58,7 +58,7 @@ También se aceptan los nombres `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY` y `OMN
 | `polls` | Encuestas nativas: máximo de opciones y duración | 12 opciones, 24 h |
 | `stats` | Estadísticas del grupo (y si se comparten con la IA) | activas |
 | `security` | Límites de tasa por comando y hosts de descarga permitidos | descarga 3/min, ligero 10/min, IA 20/min |
-| `panel` | Panel web local: host, puerto y token | `127.0.0.1:8787`, `PANEL_TOKEN` |
+| `panel` | Panel web local: host, puerto, token y si abre el navegador | `127.0.0.1:8787`, `PANEL_TOKEN`, solo Windows |
 | `watchdog` | Latido y umbral de cuelgue | 30 s / 120 s |
 | `ffmpegPath` / `ffprobePath` / `ytDlpPath` | Ejecutables externos (por defecto en el `PATH`) | `ffmpeg`, `ffprobe`, `yt-dlp` |
 | `ytDlpArgs` | Argumentos extra para yt-dlp | `[]` |
