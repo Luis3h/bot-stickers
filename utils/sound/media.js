@@ -42,6 +42,27 @@ export function codedError(code, message) {
   error.code = code
   return error
 }
+
+// Cuenta los fotogramas de un WebP animado leyendo los chunks ANMF del RIFF.
+// Un WebP estatico (VP8/VP8L) devuelve 0. Sirve para no enviar en silencio un
+// sticker de una sola imagen cuando el video si tenia movimiento.
+export function webpFrameCount(buffer) {
+  if (!buffer || buffer.length < 12) return 0
+  if (buffer.toString('ascii', 0, 4) !== 'RIFF') return 0
+  if (buffer.toString('ascii', 8, 12) !== 'WEBP') return 0
+
+  let frames = 0
+  let offset = 12
+
+  while (offset + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', offset, offset + 4)
+    const size = buffer.readUInt32LE(offset + 4)
+    if (id === 'ANMF') frames += 1
+    offset += 8 + size + (size % 2)
+  }
+
+  return frames
+}
 // La salida de ffmpeg suele ser el ultimo argumento; si no se indica, se usa
 // para registrar el peso del archivo generado.
 function inferOutputPath(args) {

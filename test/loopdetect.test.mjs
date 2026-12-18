@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { findLoop, findSubLoop } from '../utils/loopdetect.js'
+import { findLoop, findSubLoop, isAlmostStatic } from '../utils/loopdetect.js'
 
 const SIZE = 48
 
@@ -30,9 +30,47 @@ function repeat(clip, times) {
   return frames
 }
 
+// Fondo con degradado horizontal: al desplazarlo un pixel cambia poco entre
+// fotogramas seguidos, pero mucho respecto al primero.
+function gradientFrame(shift = 0) {
+  const out = new Uint8Array(SIZE * SIZE)
+  for (let y = 0; y < SIZE; y += 1) {
+    for (let x = 0; x < SIZE; x += 1) out[y * SIZE + x] = ((x + shift) % SIZE) * 5
+  }
+  return out
+}
+
+// Ruido de compresion: +/-1 por pixel sobre el mismo fondo.
+function jitterFrame(base, seed) {
+  let state = seed >>> 0
+  const out = Uint8Array.from(base)
+  for (let i = 0; i < out.length; i += 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    out[i] = Math.max(0, Math.min(255, out[i] + ((state >>> 24) % 3) - 1))
+  }
+  return out
+}
+
 function loopClip(length) {
   return Array.from({ length }, (_, index) => frame(index))
 }
+
+test('isAlmostStatic: un video congelado con ruido de compresion se trata como foto', () => {
+  const base = gradientFrame()
+  const frames = Array.from({ length: 120 }, (_, index) => jitterFrame(base, index + 1))
+
+  assert.equal(isAlmostStatic(frames, 12), true)
+})
+
+test('isAlmostStatic: un desplazamiento lento no se confunde con una foto', () => {
+  // 1 pixel cada 6 fotogramas: entre frames seguidos casi no se nota, pero el
+  // contenido se mueve. Antes se mandaba como sticker estatico con audio.
+  const frames = Array.from({ length: 180 }, (_, index) =>
+    gradientFrame(Math.floor(index / 6)),
+  )
+
+  assert.equal(isAlmostStatic(frames, 12), false)
+})
 
 test('findLoop: video que es el mismo clip repetido se queda en un ciclo', () => {
   const loop = findLoop(repeat(loopClip(10), 4), 10)

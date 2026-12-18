@@ -30,6 +30,7 @@ import {
   extractFrame,
   probe,
   videoBudgetFor,
+  webpFrameCount,
 } from './media.js'
 
 export async function buildAnimatedSticker(video, options = {}) {
@@ -75,6 +76,10 @@ async function buildAnimatedStickerRun(video, options = {}) {
       start: videoStart,
     })
     const webp = fit.webp
+
+    if (webpFrameCount(webp.sticker) <= 1) {
+      throw codedError('WEBP_STATIC', 'El sticker quedo estatico; no se envia')
+    }
 
     logSticker({
       duration: fit.duration,
@@ -262,6 +267,12 @@ async function buildSoundStickerRun(video, options = {}) {
     }
 
     const webp = fit.webp
+
+    // El plan estatico es el unico caso valido con un solo fotograma (video
+    // realmente congelado). Cualquier otro resultado sin animacion es un fallo.
+    if (!staticPlan && webpFrameCount(webp.sticker) <= 1) {
+      throw codedError('WEBP_STATIC', 'El sticker quedo estatico; no se envia')
+    }
 
     if (encoded && audioDuration - encoded.seconds > 1) {
       console.log(

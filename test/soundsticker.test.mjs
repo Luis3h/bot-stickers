@@ -8,11 +8,32 @@ import {
   sendSoundSticker,
   soundStickerAudioBytes,
 } from '../utils/soundsticker.js'
-import { audioBitrateAttempts } from '../utils/sound/media.js'
+import { audioBitrateAttempts, webpFrameCount } from '../utils/sound/media.js'
+import { ensureAnimatedWebp } from '../utils/sound/encode.js'
 import { SEARCH_ENCODE_TIMEOUT_MS, WEBP_COMPRESSION_LEVEL } from '../utils/sound/constants.js'
 
 // Activa el parche de encode/decode tal como lo hace index.js al arrancar.
 patchSoundStickerProto()
+
+// WebP minimo (RIFF) con N chunks ANMF, o estatico (VP8) si frames=0.
+function webpChunk(id, data) {
+  const head = Buffer.alloc(8)
+  head.write(id, 0, 'ascii')
+  head.writeUInt32LE(data.length, 4)
+  const pad = data.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)
+  return Buffer.concat([head, data, pad])
+}
+
+function webpBuffer(frames) {
+  const chunks = []
+  if (frames === 0) chunks.push(webpChunk('VP8 ', Buffer.from([1, 2, 3])))
+  for (let i = 0; i < frames; i += 1) chunks.push(webpChunk('ANMF', Buffer.alloc(16, i)))
+  const body = Buffer.concat([Buffer.from('WEBP'), ...chunks])
+  const head = Buffer.alloc(8)
+  head.write('RIFF', 0, 'ascii')
+  head.writeUInt32LE(body.length, 4)
+  return Buffer.concat([head, body])
+}
 
 const SOUND_STICKER = {
   stickerMessage: {
@@ -106,6 +127,40 @@ test('25-39s: si ni el rescate cabe, recorta la duracion del video', async () =>
     encoder.calls.some((call) => call.duration < 32 && call.size === 192 && call.fps === 8),
     'debe reintentar el piso con menos duracion',
   )
+})
+
+test('webpFrameCount: distingue un webp animado de uno estatico', () => {
+  assert.equal(webpFrameCount(webpBuffer(3)), 3)
+  assert.equal(webpFrameCount(webpBuffer(1)), 1)
+  assert.equal(webpFrameCount(webpBuffer(0)), 0)
+})
+
+test('encode animado: si el webp sale de 1 fotograma, reintenta a mas fps', async () => {
+  const calls = []
+  const encode = async (settings) => {
+    calls.push(settings.fps)
+    // A 4 fps el encoder devuelve una sola imagen; a 8 fps ya hay animacion.
+    return webpBuffer(settings.fps >= 8 ? 8 : 1)
+  }
+
+  const result = await ensureAnimatedWebp(encode, { fps: 4 })
+
+  assert.deepEqual(calls, [4, 8])
+  assert.equal(webpFrameCount(result), 8)
+})
+
+test('encode animado: si sigue en 1 fotograma, falla en vez de enviar una imagen', async () => {
+  const calls = []
+  const encode = async (settings) => {
+    calls.push(settings.fps)
+    return webpBuffer(1)
+  }
+
+  await assert.rejects(
+    () => ensureAnimatedWebp(encode, { fps: 8 }),
+    (error) => error.code === 'WEBP_STATIC',
+  )
+  assert.deepEqual(calls, [8, 16], 'debe reintentar antes de rendirse')
 })
 
 test('audio Opus: 32k en clips cortos y 24k en los largos (antes 64k)', () => {

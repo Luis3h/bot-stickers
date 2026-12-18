@@ -24,6 +24,12 @@ const MAX_MEAN_DIFF = 0.8
 // Un video practicamente congelado no gana nada al recortarse: si no hay
 // movimiento, no se toca (evita congelar un video con cambios muy sutiles).
 const MOTION_MIN_MEAN = 0.9
+// Un movimiento lento casi no cambia entre fotogramas seguidos, pero si se
+// acumula respecto al primero. En la rejilla 16x16 el ruido de compresion se
+// promedia y el contenido que se mueve sigue notandose.
+const STATIC_DRIFT_TOLERANCE = 12
+const STATIC_MAX_DRIFT_MEAN = 0.75
+const STATIC_MAX_DRIFT_RATIO = 0.01
 const MIN_PERIOD_SECONDS = 0.4
 const MIN_SAVED_SECONDS = 0.8
 const MIN_SAVED_RATIO = 0.15
@@ -136,9 +142,31 @@ function motionAverage(prefix, from = 0) {
 
 // Un video practicamente congelado no gana nada al recortarse, pero el llamador
 // si necesita distinguirlo de "no se encontro bucle": se puede mandar como foto.
-function isAlmostStatic(frames, fps) {
+// No basta con que el promedio entre fotogramas seguidos sea bajo: un objeto que
+// se desplaza lento tambien cumple eso y antes terminaba como sticker estatico
+// (con audio). Se exige ademas que nada se haya alejado del primer fotograma.
+export function isAlmostStatic(frames, fps) {
   if (!Array.isArray(frames) || frames.length < 2 || !(fps > 0)) return false
-  return motionAverage(motionPrefix(frames)) < MOTION_MIN_MEAN
+  if (motionAverage(motionPrefix(frames)) >= MOTION_MIN_MEAN) return false
+
+  const small = frames.map((frame) => downsampleFrame(frame, FRAME_SIZE))
+  const first = small[0]
+
+  for (let i = 1; i < small.length; i += 1) {
+    let sum = 0
+    let changed = 0
+
+    for (let k = 0; k < first.length; k += 1) {
+      const diff = Math.abs(small[i][k] - first[k])
+      sum += diff
+      if (diff > STATIC_DRIFT_TOLERANCE) changed += 1
+    }
+
+    if (sum / first.length > STATIC_MAX_DRIFT_MEAN) return false
+    if (changed / first.length > STATIC_MAX_DRIFT_RATIO) return false
+  }
+
+  return true
 }
 
 // Devuelve el tramo repetido mas corto que explique el final del video.

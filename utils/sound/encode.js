@@ -41,7 +41,7 @@ import {
   VERY_LONG_VIDEO_PROFILE,
   WEBP_COMPRESSION_LEVEL,
 } from './constants.js'
-import { codedError, runFfmpeg } from './media.js'
+import { codedError, runFfmpeg, webpFrameCount } from './media.js'
 
 // No inventamos fotogramas: si el video ya viene a 12 fps, codificarlo a 15 solo
 // duplicaria frames y gastaria peso. El techo depende de la duracion; el piso, 10.
@@ -93,6 +93,28 @@ function cacheKeyOf(input, settings) {
   ].join('|')
 }
 
+// Un WebP de un solo fotograma con audio se ve como una foto: si el video
+// tenia movimiento, es un fallo silencioso. Se reintenta a mas fps y, si aun
+// asi no hay animacion, se falla en vez de enviarlo.
+export async function ensureAnimatedWebp(encodeOnce, settings = {}) {
+  const first = await encodeOnce(settings)
+  if (webpFrameCount(first) > 1) return first
+
+  const retryFps = Math.max(MIN_FALLBACK_FPS, Math.round((settings.fps || 0) * 2))
+  if (retryFps > (settings.fps || 0)) {
+    console.log(
+      `[SS] el webp salio con 1 fotograma (fps=${settings.fps}); reintento a fps=${retryFps}`,
+    )
+    const retry = await encodeOnce({ ...settings, fps: retryFps })
+    if (webpFrameCount(retry) > 1) return retry
+  }
+
+  throw codedError(
+    'WEBP_STATIC',
+    'El video se codifico como una sola imagen; no se envia un sticker estatico',
+  )
+}
+
 async function encodeVideoWebp(
   input,
   {
@@ -131,56 +153,69 @@ async function encodeVideoWebp(
     }
 
     const output = path.join(tmp, 'output.webp')
-    // hqdn3d limpia el grano de la fuente comprimida antes de escalar (ahorra
-    // peso en WebP); lanczos conserva detalle y cas define bordes/rostros.
-    const filter = `[0:v]fps=${fps},hqdn3d=1.5:1.5:6:6,scale=${size}:${size}:force_original_aspect_ratio=increase:flags=lanczos,crop=${size}:${size},cas=0.45,format=rgba[out]`
     // execFile exige un entero: la duracion del audio puede ser decimal (235.333...).
     // Un intento extra de busqueda puede pasar un timeout corto cuando ya hay
     // un candidato valido que conservar.
     const encodeTimeout = Math.ceil(timeout || Math.max(120000, duration * 4000))
-    const seek = start > 0 ? ['-ss', String(start)] : []
-    const args = (encoder) => [
-      '-v', 'error', '-y',
-      ...seek,
-      '-t', String(duration),
-      '-i', inputPath,
-      '-filter_complex', filter,
-      '-map', '[out]',
-      '-an', '-sn', '-dn',
-      '-c:v', encoder,
-      '-threads', '2',
-      '-quality', String(quality),
-      '-compression_level', String(compressionLevel),
-      '-loop', '0',
-      '-f', 'webp',
-      output,
-    ]
 
-    const meta = {
-      outputPath: output,
+    const encodeOnce = async (attempt) => {
+      // hqdn3d limpia el grano de la fuente comprimida antes de escalar (ahorra
+      // peso en WebP); lanczos conserva detalle y cas define bordes/rostros.
+      const filter = `[0:v]fps=${attempt.fps},hqdn3d=1.5:1.5:6:6,scale=${attempt.size}:${attempt.size}:force_original_aspect_ratio=increase:flags=lanczos,crop=${attempt.size}:${attempt.size},cas=0.45,format=rgba[out]`
+      const seek = attempt.start > 0 ? ['-ss', String(attempt.start)] : []
+      const args = (encoder) => [
+        '-v', 'error', '-y',
+        ...seek,
+        '-t', String(attempt.duration),
+        '-i', inputPath,
+        '-filter_complex', filter,
+        '-map', '[out]',
+        '-an', '-sn', '-dn',
+        '-c:v', encoder,
+        '-threads', '2',
+        '-quality', String(attempt.quality),
+        '-compression_level', String(attempt.compressionLevel),
+        '-loop', '0',
+        '-f', 'webp',
+        output,
+      ]
+
+      const meta = {
+        outputPath: output,
+        duration: attempt.duration,
+        fps: attempt.fps,
+        quality: attempt.quality,
+        size: attempt.size,
+        compressionLevel: attempt.compressionLevel,
+        start: attempt.start,
+      }
+
+      try {
+        await runFfmpeg(args(videoWebpEncoder), encodeTimeout, meta)
+      } catch (error) {
+        if (
+          videoWebpEncoder === 'libwebp_anim' &&
+          /unknown encoder 'libwebp_anim'/i.test(String(error.stderr || error.message))
+        ) {
+          videoWebpEncoder = 'libwebp'
+          await runFfmpeg(args(videoWebpEncoder), encodeTimeout, meta)
+        } else {
+          throw error
+        }
+      }
+
+      return perfStage('webp.read', () => fs.readFileSync(output))
+    }
+
+    const raw = await ensureAnimatedWebp(encodeOnce, {
       duration,
       fps,
       quality,
       size,
-      compressionLevel,
       start,
-    }
-
-    try {
-      await runFfmpeg(args(videoWebpEncoder), encodeTimeout, meta)
-    } catch (error) {
-      if (
-        videoWebpEncoder === 'libwebp_anim' &&
-        /unknown encoder 'libwebp_anim'/i.test(String(error.stderr || error.message))
-      ) {
-        videoWebpEncoder = 'libwebp'
-        await runFfmpeg(args(videoWebpEncoder), encodeTimeout, meta)
-      } else {
-        throw error
-      }
-    }
-
-    const raw = await perfStage('webp.read', () => fs.readFileSync(output))
+      compressionLevel,
+    })
+    const isAnimated = webpFrameCount(raw) > 1
     const sticker = await perfStage(
       'webp.exif',
       () =>
@@ -191,8 +226,10 @@ async function encodeVideoWebp(
         }).add(raw),
     )
 
-    const result = { sticker, isAnimated: true, width: size, height: size }
-    if (cacheKey) cache.set(cacheKey, result)
+    const result = { sticker, isAnimated, width: size, height: size }
+    // Solo se cachean encodes con animacion real: un resultado de 1 fotograma
+    // no debe reutilizarse como si fuera valido.
+    if (cacheKey && isAnimated) cache.set(cacheKey, result)
     return result
   } finally {
     removeTempDir(tmp)
