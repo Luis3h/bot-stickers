@@ -136,7 +136,7 @@ paquetes y luego corre `npm install`.
 Notas de portabilidad:
 
 - Las fuentes de `.write` se detectan por plataforma; si no hay ninguna en el
-  sistema se usa la Noto Sans incluida en `assets/fonts/`.
+  sistema se usa la Lato incluida en `assets/fonts/`.
 - El panel web no abre el navegador automáticamente fuera de Windows.
 
 ## Conectar WhatsApp

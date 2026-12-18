@@ -47,7 +47,7 @@ También se aceptan los nombres `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY` y `OMN
 | `sticker` | Tipo, tamaño máximo, duración, FPS y calidad de los stickers | `crop`, 1 MB, 10 s, 15 fps, 80 |
 | `soundSticker.loopTrim` | Recorta bucles en `.ss` conservando el audio | `true` |
 | `channel` | Etiqueta "Ver canal" y copia de los stickers generados al canal (JID y nombre en `.env`) | apagado |
-| `write` | Fuente, emoji, máximo de caracteres y ajustes del sticker animado de `.write` | Arial en Windows; Noto Sans incluida como reserva |
+| `write` | Fuente, emoji, máximo de caracteres y ajustes del sticker animado de `.write` | Arial en Windows; Lato incluida como reserva |
 | `tiktok.fallbackApi` | API de respaldo para TikTok | `tikwm.com` |
 | `tts` | Voz, ritmo, volumen, tono, duración máxima y respaldo Gemini TTS | `es-MX-JorgeNeural` |
 | `concurrency` | Trabajos pesados y ligeros simultáneos en todo el bot | 3 / 4 |

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // Fallback versionado: siempre existe aunque el sistema no tenga fuentes.
-export const BUNDLED_FONT = path.join(root, 'assets', 'fonts', 'NotoSans-Regular.ttf')
+// Lato (SIL OFL) porque opentype.js 2.0.0 no puede medir Noto Sans.
+export const BUNDLED_FONT = path.join(root, 'assets', 'fonts', 'Lato-Regular.ttf')
 
 function windowsFontDir(env) {
   return env.WINDIR || env.SystemRoot || 'C:\\Windows'

@@ -168,15 +168,23 @@ test('stylizeText respeta mayúsculas y minúsculas', () => {
   assert.equal(stylizeText('pico 😂'), 'pico 😂')
 })
 
-test('buildBratSvg: colores, espejo y garabato', { skip: fontSkip }, () => {
+test('buildBratSvg incrusta la fuente resuelta para no depender del sistema', { skip: fontSkip }, () => {
   const font = loadFont()
+  const layout = fitText(font, ['hola'])
+  const svg = buildBratSvg(font, layout, new Map(), { style: 'blanco' })
+  assert.match(svg, /@font-face\{font-family:'PixelBotWrite'/)
+  assert.match(svg, /src:url\(data:font\/ttf;base64,[A-Za-z0-9+/=]+\)/)
+  assert.match(svg, /font-family="PixelBotWrite, Arial, Helvetica, Liberation Sans, sans-serif"/)
+})
+
+test('buildBratSvg: colores, espejo y garabato', { skip: fontSkip }, () => {  const font = loadFont()
   const layout = fitText(font, ['hola mundo'])
   assert.ok(layout)
 
   const white = buildBratSvg(font, layout, new Map(), { style: 'blanco' })
   assert.match(white, /fill="#FFFFFF"/)
   assert.match(white, /fill="#000000"/)
-  assert.match(white, /font-family="Arial, Helvetica, Liberation Sans, sans-serif"/)
+  assert.match(white, /font-family="PixelBotWrite, Arial, Helvetica, Liberation Sans, sans-serif"/)
   assert.match(white, /font-weight="500"/)
   assert.doesNotMatch(white, /scale\(0\.76, 1\)/)
   assert.doesNotMatch(white, /feGaussianBlur/)

@@ -147,3 +147,12 @@ corran en Linux en vez de saltarse por falta de fuente.
 
 Cambio de portabilidad con comportamiento nuevo → minor: `3.14.0` → `3.15.0`.
 Se aplica solo si se va a publicar; se confirma antes de cualquier push.
+
+## Enmienda de ejecución (2026-12-18)
+
+La fuente de reserva terminó siendo **Lato Regular** (SIL OFL) en lugar de Noto
+Sans: opentype.js 2.0.0 no puede medir texto con Noto Sans (falla en una tabla
+GSUB no soportada), justo en el escenario sin fuentes del sistema. Lato mide
+bien y conserva la licencia OFL. Además, `commands/write.js` incrusta la fuente
+resuelta en el SVG (`@font-face`) para que el render use la misma fuente que se
+midió, sin depender de las fuentes instaladas en el sistema.

@@ -23,8 +23,30 @@ const FONT_STEP = 2
 const LINE_HEIGHT = 1.12
 const EMOJI_ADVANCE = 1.05
 const EMOJI_ASCENT = 0.9
-const FONT_FAMILY = 'Arial, Helvetica, Liberation Sans, sans-serif'
+const EMBEDDED_FONT_FAMILY = 'PixelBotWrite'
+const FONT_FAMILY = `${EMBEDDED_FONT_FAMILY}, Arial, Helvetica, Liberation Sans, sans-serif`
 const FONT_WEIGHT = '500'
+
+// La fuente resuelta por plataforma se incrusta en el SVG: asi el render no
+// depende de que el sistema tenga instalada la misma fuente que se midio.
+let fontFaceCache = { file: '', css: '' }
+
+function fontFaceCss(fontFile = config.write.fontFile) {
+  if (fontFaceCache.file === fontFile) return fontFaceCache.css
+
+  let css = ''
+  try {
+    if (fontFile && fs.existsSync(fontFile)) {
+      const encoded = fs.readFileSync(fontFile).toString('base64')
+      css = `@font-face{font-family:'${EMBEDDED_FONT_FAMILY}';src:url(data:font/ttf;base64,${encoded});}`
+    }
+  } catch {
+    css = ''
+  }
+
+  fontFaceCache = { file: fontFile, css }
+  return css
+}
 
 // 210, 208, ... 28 y tambien 26 para no saltarse el minimo por el paso de 2.
 const FONT_SIZES = (() => {
@@ -391,6 +413,7 @@ function normalizeLines(lines) {
 export function buildBratSvg(font, { size, lines }, emojiMap, options = {}) {
   const style = resolveWriteStyle(options.style) || WRITE_STYLES.blanco
   const palette = paletteFor(style.id, options.frame ?? 0)
+  const fontFace = fontFaceCss(options.fontFile)
   const normalized = normalizeLines(lines)
   const lineHeight = size * LINE_HEIGHT
   const block = normalized.length * lineHeight
@@ -454,6 +477,7 @@ export function buildBratSvg(font, { size, lines }, emojiMap, options = {}) {
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}" text-rendering="geometricPrecision">`,
+    fontFace ? `<defs><style>${fontFace}</style></defs>` : '',
     `<rect width="${SIZE}" height="${SIZE}" fill="${palette.background}"/>`,
     content,
     '</svg>',

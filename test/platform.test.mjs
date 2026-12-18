@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
+import opentype from 'opentype.js'
+
 import config from '../config.js'
 import {
   BUNDLED_FONT,
@@ -123,4 +125,12 @@ test('shouldOpenPanelBrowser: respeta NO_OPEN_PANEL y el contexto de test', () =
 test('config: la fuente de .write existe y el navegador solo se abre en Windows', () => {
   assert.equal(fs.existsSync(config.write.fontFile), true, `fuente ${config.write.fontFile}`)
   assert.equal(config.panel.openBrowser, process.platform === 'win32')
+})
+
+test('BUNDLED_FONT: opentype.js puede medir texto con la fuente incluida', () => {
+  const data = fs.readFileSync(BUNDLED_FONT)
+  const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+  const font = opentype.parse(buffer)
+  const width = font.getAdvanceWidth('hola mundo áéíóú', 100)
+  assert.ok(width > 0, `ancho ${width}`)
 })
