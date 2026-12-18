@@ -1,5 +1,7 @@
+import fs from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -102,3 +104,136 @@ export function nextBackoff(backoffs, index) {
   const current = Math.min(Math.max(0, index), last)
   return { delayMs: backoffs[current], nextIndex: Math.min(current + 1, last) }
 }
+
+function today() {
+  const now = new Date()
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+function logLine(logDir, message) {
+  const line = `${new Date().toISOString()} [WATCHDOG] ${message}`
+  console.log(line)
+  try {
+    fs.mkdirSync(logDir, { recursive: true })
+    fs.appendFileSync(path.join(logDir, `bot-${today()}.log`), `${line}\n`)
+  } catch {
+    // El log es informativo: si falla, el watchdog sigue.
+  }
+}
+
+// Mata el proceso y todos sus descendientes: npm deja un node.exe hijo en
+// Windows, y en POSIX el hijo corre en su propio grupo de procesos.
+function killTree(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+    return
+  }
+  try {
+    process.kill(-child.pid, 'SIGKILL')
+  } catch {
+    try {
+      child.kill('SIGKILL')
+    } catch {
+    }
+  }
+}
+
+// Supervisa options.command: lo relanza si muere (con backoff) o si el latido
+// de data/health.json se cuelga. Funciona igual en Windows, Linux y Termux.
+export function runWatchdog(options) {
+  let child = null
+  let backoffIndex = 0
+  let startedAt = 0
+  let restartTimer = null
+  let nextCheck = 0
+  let stopping = false
+
+  const log = (message) => logLine(options.logDir, message)
+
+  function scheduleRestart() {
+    if (stopping || restartTimer) return
+    const aliveMs = Date.now() - startedAt
+    if (aliveMs >= options.minAliveMs) backoffIndex = 0
+    const { delayMs, nextIndex } = nextBackoff(options.backoffs, backoffIndex)
+    backoffIndex = nextIndex
+    log(`reintento en ${delayMs} ms`)
+    restartTimer = setTimeout(startChild, delayMs)
+  }
+
+  function startChild() {
+    restartTimer = null
+    if (stopping) return
+
+    const logFile = path.join(options.logDir, `bot-${today()}.log`)
+    fs.mkdirSync(options.logDir, { recursive: true })
+    const fd = fs.openSync(logFile, 'a')
+
+    log(`arrancando: ${options.command}`)
+    child = spawn(options.command, {
+      cwd: ROOT,
+      shell: true,
+      stdio: ['ignore', fd, fd],
+      detached: process.platform !== 'win32',
+    })
+    fs.closeSync(fd)
+    startedAt = Date.now()
+    nextCheck = startedAt + options.checkMs
+
+    child.on('exit', (code, signal) => {
+      child = null
+      if (stopping) return
+      log(`proceso terminó (código=${code ?? signal})`)
+      scheduleRestart()
+    })
+
+    child.on('error', (error) => log(`no pude arrancar: ${error.message}`))
+  }
+
+  function checkHealth() {
+    if (!child || Date.now() < nextCheck) return
+    nextCheck = Date.now() + options.checkMs
+
+    let health = null
+    try {
+      health = JSON.parse(fs.readFileSync(options.healthFile, 'utf8'))
+    } catch {
+    }
+
+    const verdict = healthVerdict(health, { staleMs: options.staleMs })
+    if (!verdict.stale) return
+
+    log(`salud: ${verdict.reason}; matando y relanzando`)
+    backoffIndex = 0
+    killTree(child)
+  }
+
+  function stop() {
+    if (stopping) return
+    stopping = true
+    clearInterval(checkTimer)
+    if (restartTimer) clearTimeout(restartTimer)
+    log('saliendo: matando al proceso hijo')
+    killTree(child)
+    process.exit(0)
+  }
+
+  if (options.help) {
+    console.log('Uso: node scripts/watchdog.mjs [--command "npm start"] [--health ruta] [--log-dir ruta]')
+    console.log('     [--stale-ms 120000] [--check-ms 30000] [--backoff 5000,10000,30000,60000] [--min-alive-ms 60000]')
+    return
+  }
+
+  const checkTimer = setInterval(checkHealth, Math.max(50, Math.min(options.checkMs, 1000)))
+
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+  process.once('exit', () => killTree(child))
+
+  startChild()
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+
+if (isMain) runWatchdog(parseWatchdogArgs(process.argv.slice(2)))

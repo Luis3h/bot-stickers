@@ -1,0 +1,160 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const root = path.dirname(import.meta.dirname)
+const watchdog = path.join(root, 'scripts', 'watchdog.mjs')
+
+const fakeBotSource = `
+import fs from 'node:fs'
+import path from 'node:path'
+const dir = process.argv[2]
+fs.appendFileSync(path.join(dir, 'pids.txt'), process.pid + '\\n')
+const health = path.join(dir, 'health.json')
+const beat = () => fs.writeFileSync(health, JSON.stringify({
+  heartbeatAt: new Date().toISOString(),
+  connected: true,
+  pid: process.pid,
+}))
+beat()
+if (process.env.FAKE_HANG !== '1') setInterval(beat, 50)
+setInterval(() => {}, 1000)
+`
+
+function makeTemp(prefix = 'watchdog-') {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+}
+
+function readPids(dir) {
+  try {
+    return fs
+      .readFileSync(path.join(dir, 'pids.txt'), 'utf8')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map(Number)
+  } catch {
+    return []
+  }
+}
+
+async function waitFor(predicate, label, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw new Error(`Timeout esperando: ${label}`)
+}
+
+function startWatchdog(dir, { hang = false } = {}) {
+  const fakeBot = path.join(dir, 'fake-bot.mjs')
+  fs.writeFileSync(fakeBot, fakeBotSource)
+  return spawn(
+    process.execPath,
+    [
+      watchdog,
+      '--command', `node "${fakeBot}" "${dir}"`,
+      '--health', path.join(dir, 'health.json'),
+      '--log-dir', path.join(dir, 'logs'),
+      '--stale-ms', '1200',
+      '--check-ms', '300',
+      '--backoff', '200,200',
+      '--min-alive-ms', '0',
+    ],
+    {
+      cwd: root,
+      stdio: 'ignore',
+      env: { ...process.env, FAKE_HANG: hang ? '1' : '0' },
+    },
+  )
+}
+
+function stopWatchdog(child) {
+  if (!child || child.exitCode !== null) return
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  } else {
+    try {
+      process.kill(child.pid, 'SIGTERM')
+    } catch {}
+  }
+}
+
+test('relanza el bot cuando lo matan a la fuerza', async (t) => {
+  const dir = makeTemp()
+  const child = startWatchdog(dir)
+  t.after(() => {
+    stopWatchdog(child)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  await waitFor(() => readPids(dir).length >= 1, 'primer arranque')
+  process.kill(readPids(dir)[0], 'SIGKILL')
+  await waitFor(() => readPids(dir).length >= 2, 'relanzamiento tras la muerte')
+  assert.ok(fs.readdirSync(path.join(dir, 'logs')).some((file) => /^bot-.*\.log$/.test(file)))
+})
+
+test('relanza el bot cuando deja de latir', async (t) => {
+  const dir = makeTemp()
+  const child = startWatchdog(dir, { hang: true })
+  t.after(() => {
+    stopWatchdog(child)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  await waitFor(() => readPids(dir).length >= 1, 'primer arranque')
+  await waitFor(() => readPids(dir).length >= 2, 'relanzamiento por cuelgue', 20000)
+})
+
+test('funciona con rutas que tienen espacios', async (t) => {
+  const base = makeTemp()
+  const dir = path.join(base, 'con espacio')
+  fs.mkdirSync(dir)
+  const child = startWatchdog(dir)
+  t.after(() => {
+    stopWatchdog(child)
+    fs.rmSync(base, { recursive: true, force: true })
+  })
+
+  await waitFor(() => readPids(dir).length >= 1, 'primer arranque con espacios')
+  process.kill(readPids(dir)[0], 'SIGKILL')
+  await waitFor(() => readPids(dir).length >= 2, 'relanzamiento con espacios')
+})
+
+test('un comando que falla al instante no se relanza en bucle sin espera', async (t) => {
+  const dir = makeTemp()
+  fs.writeFileSync(
+    path.join(dir, 'crash-bot.mjs'),
+    `import fs from 'node:fs'
+import path from 'node:path'
+fs.appendFileSync(path.join(process.argv[2], 'pids.txt'), process.pid + '\\n')
+process.exit(1)
+`,
+  )
+  const child = spawn(
+    process.execPath,
+    [
+      watchdog,
+      '--command', `node "${path.join(dir, 'crash-bot.mjs')}" "${dir}"`,
+      '--health', path.join(dir, 'health.json'),
+      '--log-dir', path.join(dir, 'logs'),
+      '--stale-ms', '1200',
+      '--check-ms', '300',
+      '--backoff', '300,300',
+      '--min-alive-ms', '0',
+    ],
+    { cwd: root, stdio: 'ignore' },
+  )
+  t.after(() => {
+    stopWatchdog(child)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  await waitFor(() => readPids(dir).length >= 2, 'dos intentos')
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  const attempts = readPids(dir).length
+  assert.ok(attempts <= 8, `demasiados relanzamientos seguidos: ${attempts}`)
+})
