@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import sharp from 'sharp'
 import { detectStickerRegion } from '../utils/stickerregion.js'
 
@@ -88,6 +89,36 @@ function ambiguousScreenshot() {
   `,
   )
 }
+
+test('captura real de TikTok: recorta la tarjeta del sticker con margen del 5%', async () => {
+  const image = fs.readFileSync(new URL('./fixtures/tiktok-dialog.jpeg', import.meta.url))
+  const result = await detectStickerRegion(image)
+
+  assert.ok(result, 'la captura real debe detectar la tarjeta')
+  const { region } = result
+
+  // La tarjeta blanca esta centrada, debajo del video y no es la captura entera.
+  const centerX = region.content.left + region.content.width / 2
+  assert.ok(Math.abs(centerX - 360) <= 20)
+  assert.ok(region.content.top > 900)
+  assert.ok(region.content.width >= 250 && region.content.width <= 380)
+  assert.ok(region.content.height >= 220 && region.content.height <= 360)
+  assert.ok(region.confidence >= 0.6)
+
+  // Margen del 5% (minimo 6 px) uniforme alrededor del contenido.
+  const expectedMargin = Math.max(
+    6,
+    Math.round(Math.max(region.content.width, region.content.height) * 0.05),
+  )
+  assert.equal(region.margin, expectedMargin)
+  assert.equal(region.left, region.content.left - expectedMargin)
+  assert.equal(region.top, region.content.top - expectedMargin)
+  assert.equal(region.width, region.content.width + expectedMargin * 2)
+  assert.equal(region.height, region.content.height + expectedMargin * 2)
+
+  // No debe tragarse los botones "Compartir"/"Guardar" que hay debajo.
+  assert.ok(region.top + region.height < 1450)
+})
 
 test('captura de UI oscura: detecta la tarjeta de la imagen y la recorta', async () => {
   const image = await png(darkScreenshot())

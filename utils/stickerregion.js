@@ -13,6 +13,13 @@ const CONTENT_TOLERANCE = 26
 const MIN_COMPONENT_PIXELS = 12
 const MAX_ALPHA_TRANSPARENT = 0.02
 const MIN_BG_UNIFORMITY = 0.7
+// En una captura con video arriba, el borde no es uniforme: el video y la barra
+// de estado no comparten el color del panel. Se acepta un fondo dominante si el
+// panel uniforme ocupa una parte grande de la imagen.
+const MIN_PANEL_SUPPORT = 0.3
+const MIN_PANEL_AREA = 0.15
+const MIN_RING_SUPPORT = 0.5
+const RING_RATIO = 0.05
 const MIN_SOLID_COMPONENTS = 5
 const MIN_TEXT_COMPONENTS = 2
 const MIN_AREA_RATIO = 0.02
@@ -31,11 +38,6 @@ function clamp01(value) {
   return Math.max(0, Math.min(1, value))
 }
 
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)]
-}
-
 function transparencyOf({ data, width, height, channels }) {
   if (channels < 4) return 0
 
@@ -47,8 +49,13 @@ function transparencyOf({ data, width, height, channels }) {
   return transparent / (width * height)
 }
 
-// Color de fondo a partir del anillo exterior y que tanto lo respeta. Una foto
-// normal no tiene un borde de color uniforme: se descarta ahi mismo.
+function matchesBackground(sample, bg, tolerance = BG_TOLERANCE) {
+  return Math.max(...[0, 1, 2].map((channel) => Math.abs(sample[channel] - bg[channel]))) <= tolerance
+}
+
+// Color de fondo a partir del color dominante del anillo exterior (no la
+// mediana: con un video arriba la mediana cae en un color que no es el panel) y
+// que tanto lo respeta el borde.
 function borderBackground({ data, width, height, channels }) {
   const ring = Math.max(2, Math.round(Math.min(width, height) * 0.01))
   const samples = []
@@ -61,33 +68,35 @@ function borderBackground({ data, width, height, channels }) {
     }
   }
 
-  const bg = [0, 1, 2].map((channel) => median(samples.map((sample) => sample[channel])))
-  let uniform = 0
-
+  const buckets = new Map()
   for (const sample of samples) {
-    const diff = Math.max(...[0, 1, 2].map((channel) => Math.abs(sample[channel] - bg[channel])))
-    if (diff <= BG_TOLERANCE) uniform += 1
+    const key =
+      ((sample[0] >> 4) << 8) | ((sample[1] >> 4) << 4) | (sample[2] >> 4)
+    const group = buckets.get(key)
+    if (group) group.push(sample)
+    else buckets.set(key, [sample])
   }
 
-  return { bg, uniformity: uniform / samples.length }
+  let dominant = null
+  for (const group of buckets.values()) {
+    if (!dominant || group.length > dominant.length) dominant = group
+  }
+
+  const bg = [0, 1, 2].map((channel) =>
+    Math.round(
+      dominant.reduce((sum, sample) => sum + sample[channel], 0) / dominant.length,
+    ),
+  )
+  const support =
+    samples.filter((sample) => matchesBackground(sample, bg)).length / samples.length
+
+  return { bg, support }
 }
 
-// Componentes conexos de lo que no es fondo. El stack es iterativo para no
-// arriesgar la pila con capturas grandes.
-function contentComponents({ data, width, height, channels }, bg) {
+// Componentes conexos de una mascara. El stack es iterativo para no arriesgar
+// la pila con capturas grandes.
+function componentsOfMask(mask, width, height) {
   const total = width * height
-  const mask = new Uint8Array(total)
-
-  for (let i = 0; i < total; i += 1) {
-    const offset = i * channels
-    const diff = Math.max(
-      Math.abs(data[offset] - bg[0]),
-      Math.abs(data[offset + 1] - bg[1]),
-      Math.abs(data[offset + 2] - bg[2]),
-    )
-    if (diff > CONTENT_TOLERANCE) mask[i] = 1
-  }
-
   const seen = new Uint8Array(total)
   const stack = new Int32Array(total)
   const components = []
@@ -128,6 +137,72 @@ function contentComponents({ data, width, height, channels }, bg) {
   return components
 }
 
+function contentComponents(image, bg) {
+  const { data, width, height, channels } = image
+  const total = width * height
+  const mask = new Uint8Array(total)
+
+  for (let i = 0; i < total; i += 1) {
+    const offset = i * channels
+    const diff = Math.max(
+      Math.abs(data[offset] - bg[0]),
+      Math.abs(data[offset + 1] - bg[1]),
+      Math.abs(data[offset + 2] - bg[2]),
+    )
+    if (diff > CONTENT_TOLERANCE) mask[i] = 1
+  }
+
+  return componentsOfMask(mask, width, height)
+}
+
+// Parte de la imagen que comparte el color de fondo: en una captura real el
+// panel/dialogo es una mancha grande y uniforme; en una foto no.
+function largestBackgroundRatio(image, bg) {
+  const { data, width, height, channels } = image
+  const total = width * height
+  const mask = new Uint8Array(total)
+
+  for (let i = 0; i < total; i += 1) {
+    const offset = i * channels
+    const sample = [data[offset], data[offset + 1], data[offset + 2]]
+    if (matchesBackground(sample, bg)) mask[i] = 1
+  }
+
+  let largest = 0
+  for (const component of componentsOfMask(mask, width, height)) {
+    if (component.count > largest) largest = component.count
+  }
+
+  return largest / total
+}
+
+// Cuanto del anillo alrededor de la caja se parece al fondo del panel. Una
+// tarjeta dentro de un dialogo queda rodeada; una region pegada al video no.
+function ringSupport(image, bg, box) {
+  const { data, width, height, channels } = image
+  const boxWidth = box.maxX - box.minX + 1
+  const boxHeight = box.maxY - box.minY + 1
+  const pad = Math.max(2, Math.round(Math.min(boxWidth, boxHeight) * RING_RATIO))
+  const left = Math.max(0, box.minX - pad)
+  const right = Math.min(width - 1, box.maxX + pad)
+  const top = Math.max(0, box.minY - pad)
+  const bottom = Math.min(height - 1, box.maxY + pad)
+  let matching = 0
+  let total = 0
+
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      if (x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY) continue
+      const offset = (y * width + x) * channels
+      const sample = [data[offset], data[offset + 1], data[offset + 2]]
+      if (matchesBackground(sample, bg)) matching += 1
+      total += 1
+    }
+  }
+
+  return total > 0 ? matching / total : 0
+}
+
 // Colores distintos (4 bits por canal): una imagen tiene muchos; un texto o un
 // boton liso, muy pocos.
 function colorCount({ data, width, channels }, box) {
@@ -147,24 +222,26 @@ function colorCount({ data, width, channels }, box) {
   return buckets.size
 }
 
-function candidateOf(image, box, total) {
+function candidateOf(image, bg, box, total) {
   const width = box.maxX - box.minX + 1
   const height = box.maxY - box.minY + 1
   const areaRatio = (width * height) / total
   const fill = box.count / (width * height)
   const colors = colorCount(image, box)
+  const ring = ringSupport(image, bg, box)
   const centerX = (box.minX + box.maxX) / 2 / image.width
   const centerY = (box.minY + box.maxY) / 2 / image.height
   const center = 1 - Math.min(1, Math.hypot(centerX - 0.5, centerY - 0.5) / 0.7071)
   const aspect = width / height
   const richness = clamp01((colors - 8) / 40)
   const score =
-    0.3 * clamp01(fill) +
-    0.25 * center +
+    0.25 * clamp01(fill) +
+    0.2 * center +
     0.25 * richness +
-    0.2 * clamp01(areaRatio / 0.15)
+    0.15 * clamp01(areaRatio / 0.15) +
+    0.15 * ring
 
-  return { ...box, width, height, areaRatio, fill, colors, center, aspect, score }
+  return { ...box, width, height, areaRatio, fill, colors, ring, center, aspect, score }
 }
 
 function isTextLike(component, image) {
@@ -215,8 +292,13 @@ export async function detectStickerRegion(image) {
   // Un sticker normal (PNG/WebP con transparencia) no es una captura de UI.
   if (transparencyOf(imageData) > MAX_ALPHA_TRANSPARENT) return null
 
-  const { bg, uniformity } = borderBackground(imageData)
-  if (uniformity < MIN_BG_UNIFORMITY) return null
+  const { bg, support } = borderBackground(imageData)
+  if (support < MIN_BG_UNIFORMITY) {
+    // Captura con video arriba: el borde mezcla el video con el panel. Se
+    // acepta si el panel uniforme sigue siendo una parte grande de la imagen.
+    const panelRatio = largestBackgroundRatio(imageData, bg)
+    if (!(support >= MIN_PANEL_SUPPORT && panelRatio >= MIN_PANEL_AREA)) return null
+  }
 
   const total = imageData.width * imageData.height
   const components = contentComponents(imageData, bg)
@@ -227,7 +309,7 @@ export async function detectStickerRegion(image) {
   if (solid.length < MIN_SOLID_COMPONENTS) return null
 
   const candidates = solid
-    .map((box) => candidateOf(imageData, box, total))
+    .map((box) => candidateOf(imageData, bg, box, total))
     .filter(
       (candidate) =>
         candidate.areaRatio >= MIN_AREA_RATIO &&
@@ -238,6 +320,7 @@ export async function detectStickerRegion(image) {
         candidate.aspect <= MAX_ASPECT &&
         candidate.fill >= MIN_FILL &&
         candidate.colors >= MIN_COLORS &&
+        candidate.ring >= MIN_RING_SUPPORT &&
         candidate.center >= MIN_CENTER_SCORE &&
         candidate.minX > 0 &&
         candidate.minY > 0 &&
@@ -261,7 +344,7 @@ export async function detectStickerRegion(image) {
   const evidence =
     0.5 * Math.min(1, solid.length / 10) + 0.5 * Math.min(1, textOutside / 4)
   const confidence =
-    0.3 * uniformity + 0.3 * dominance + 0.2 * best.center + 0.2 * evidence
+    0.3 * support + 0.3 * dominance + 0.2 * best.center + 0.2 * evidence
 
   if (confidence < MIN_CONFIDENCE) return null
 
@@ -292,9 +375,19 @@ export async function detectStickerRegion(image) {
       top,
       width,
       height,
+      // Caja del contenido detectado (sin margen) y margen aplicado: permite
+      // registrar/verificar exactamente que se recorto.
+      content: {
+        left: Math.round(rawLeft),
+        top: Math.round(rawTop),
+        width: Math.round(rawWidth),
+        height: Math.round(rawHeight),
+      },
+      margin,
       confidence: Math.round(confidence * 1000) / 1000,
       colors: best.colors,
       areaRatio: Math.round(best.areaRatio * 1000) / 1000,
+      ring: Math.round(best.ring * 1000) / 1000,
       source: { width: sourceWidth, height: sourceHeight },
     },
   }
