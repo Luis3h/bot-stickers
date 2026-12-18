@@ -15,6 +15,7 @@ import { canRespond } from './utils/access.js'
 import { detectAiTrigger } from './utils/ai.js'
 import { handleMessage, invokeCommand } from './utils/commands.js'
 import { closeDb, initDb } from './utils/db.js'
+import { checkDependencies } from './utils/deps.js'
 import { handleParticipantsUpdate } from './utils/groups.js'
 import { loadChannelCommands } from './utils/channel.js'
 import { recordActivity, setConnection, startHeartbeat } from './utils/health.js'
@@ -370,6 +371,7 @@ process.once('SIGINT', shutdown)
 process.once('SIGTERM', shutdown)
 
 console.log('Iniciando bot de stickers...')
+checkDependencies()
 startHeartbeat()
 startScheduler(() => currentSock)
 const tempCleanupTimer = setInterval(() => cleanExpiredTemp(), 10 * 60 * 1000)
