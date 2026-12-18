@@ -51,9 +51,9 @@ export default {
         if (detected) {
           image = detected.buffer
           if (perfEnabled()) {
-            const { left, top, width, height, confidence } = detected.region
+            const { left, top, width, height, confidence, mode } = detected.region
             console.log(
-              `[S] region detectada x=${left} y=${top} ${width}x${height} confianza=${confidence}`,
+              `[S] region detectada x=${left} y=${top} ${width}x${height} modo=${mode} confianza=${confidence}`,
             )
           }
         } else if (perfEnabled()) {

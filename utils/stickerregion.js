@@ -18,6 +18,11 @@ const MIN_BG_UNIFORMITY = 0.7
 // panel uniforme ocupa una parte grande de la imagen.
 const MIN_PANEL_SUPPORT = 0.3
 const MIN_PANEL_AREA = 0.15
+// Panel/dialogo: bloque grande, mayormente de un color, con textos de UI dentro.
+// Si el fondo del borde no lo representa (p. ej. el borde es negro por el video),
+// se busca el sticker dentro del panel usando su color como fondo local.
+const MIN_PANEL_BOX_AREA = 0.2
+const MIN_PANEL_UNIFORM = 0.5
 const MIN_RING_SUPPORT = 0.5
 const RING_RATIO = 0.05
 const MIN_SOLID_COMPONENTS = 5
@@ -266,6 +271,137 @@ function inside(box, candidate) {
   )
 }
 
+// Color dominante dentro de una caja (buckets de 4 bits) y su cobertura.
+function dominantColorOf(image, box) {
+  const { data, width, channels } = image
+  const buckets = new Map()
+
+  for (let y = box.minY; y <= box.maxY; y += 1) {
+    for (let x = box.minX; x <= box.maxX; x += 1) {
+      const offset = (y * width + x) * channels
+      const key =
+        ((data[offset] >> 4) << 8) |
+        ((data[offset + 1] >> 4) << 4) |
+        (data[offset + 2] >> 4)
+      const group = buckets.get(key)
+
+      if (group) {
+        group.sum[0] += data[offset]
+        group.sum[1] += data[offset + 1]
+        group.sum[2] += data[offset + 2]
+        group.count += 1
+      } else {
+        buckets.set(key, {
+          sum: [data[offset], data[offset + 1], data[offset + 2]],
+          count: 1,
+        })
+      }
+    }
+  }
+
+  let best = null
+  for (const group of buckets.values()) {
+    if (!best || group.count > best.count) best = group
+  }
+
+  const area = (box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)
+  return {
+    color: best.sum.map((value) => Math.round(value / best.count)),
+    ratio: best.count / area,
+  }
+}
+
+function cropImage(image, box) {
+  const { data, width, channels } = image
+  const boxWidth = box.maxX - box.minX + 1
+  const boxHeight = box.maxY - box.minY + 1
+  const out = Buffer.alloc(boxWidth * boxHeight * channels)
+
+  for (let y = 0; y < boxHeight; y += 1) {
+    const from = ((box.minY + y) * width + box.minX) * channels
+    data.copy(out, y * boxWidth * channels, from, from + boxWidth * channels)
+  }
+
+  return { data: out, width: boxWidth, height: boxHeight, channels }
+}
+
+// Bloque grande y mayormente de un color, con varios textos de UI dentro: un
+// dialogo/panel. Sirve para re-segmentar su interior con su propio color de
+// fondo cuando el borde de la captura no lo representa.
+function findPanel(image, solid, bg) {
+  const total = image.width * image.height
+  const panels = []
+
+  for (const box of solid) {
+    const width = box.maxX - box.minX + 1
+    const height = box.maxY - box.minY + 1
+    const areaRatio = (width * height) / total
+    if (areaRatio < MIN_PANEL_BOX_AREA) continue
+    if (width / height < 0.2 || width / height > 5) continue
+
+    const { color, ratio } = dominantColorOf(image, box)
+    if (ratio < MIN_PANEL_UNIFORM) continue
+    if (matchesBackground(color, bg)) continue
+
+    panels.push({ box, color, ratio, areaRatio })
+  }
+
+  return panels.sort((a, b) => b.areaRatio - a.areaRatio)[0] || null
+}
+
+function analyzeContent(image, bg) {
+  return contentComponents(image, bg).filter(
+    (component) => component.count >= MIN_COMPONENT_PIXELS,
+  )
+}
+
+function evaluate(image, bg, support, solid) {
+  if (solid.length < MIN_SOLID_COMPONENTS) return null
+
+  const total = image.width * image.height
+  const candidates = solid
+    .map((box) => candidateOf(image, bg, box, total))
+    .filter(
+      (candidate) =>
+        candidate.areaRatio >= MIN_AREA_RATIO &&
+        candidate.areaRatio <= MAX_AREA_RATIO &&
+        candidate.width >= image.width * MIN_SIDE_RATIO &&
+        candidate.height >= image.height * MIN_SIDE_RATIO &&
+        candidate.aspect >= MIN_ASPECT &&
+        candidate.aspect <= MAX_ASPECT &&
+        candidate.fill >= MIN_FILL &&
+        candidate.colors >= MIN_COLORS &&
+        candidate.ring >= MIN_RING_SUPPORT &&
+        candidate.center >= MIN_CENTER_SCORE &&
+        candidate.minX > 0 &&
+        candidate.minY > 0 &&
+        candidate.maxX < image.width - 1 &&
+        candidate.maxY < image.height - 1,
+    )
+    .sort((a, b) => b.score - a.score)
+
+  if (candidates.length === 0) return null
+
+  const [best, second] = candidates
+  // Dos regiones parecidas (p. ej. dos tarjetas): no hay forma segura de elegir.
+  if (second && second.score > best.score * MAX_SECOND_SCORE_RATIO) return null
+
+  const textOutside = solid.filter(
+    (component) => isTextLike(component, image) && !inside(component, best),
+  ).length
+  if (textOutside < MIN_TEXT_COMPONENTS) return null
+
+  const dominance = second ? 1 - Math.min(1, second.score / best.score) : 1
+  const evidence =
+    0.5 * Math.min(1, solid.length / 10) + 0.5 * Math.min(1, textOutside / 4)
+  const confidence =
+    0.3 * support + 0.3 * dominance + 0.2 * best.center + 0.2 * evidence
+
+  if (confidence < MIN_CONFIDENCE) return null
+
+  return { best, confidence }
+}
+
 function columnBackgroundRatio(image, bg, x, top, bottom) {
   if (bottom < top) return 0
 
@@ -382,61 +518,63 @@ export async function detectStickerRegion(image) {
     if (!(support >= MIN_PANEL_SUPPORT && panelRatio >= MIN_PANEL_AREA)) return null
   }
 
-  const total = imageData.width * imageData.height
-  const components = contentComponents(imageData, bg)
-  const solid = components.filter((component) => component.count >= MIN_COMPONENT_PIXELS)
+  const solid = analyzeContent(imageData, bg)
 
   // Una captura tiene varios elementos (textos, botones, iconos). Un sticker
   // suelto o una foto con marco solo tienen uno: no se toca nada.
   if (solid.length < MIN_SOLID_COMPONENTS) return null
 
-  const candidates = solid
-    .map((box) => candidateOf(imageData, bg, box, total))
-    .filter(
-      (candidate) =>
-        candidate.areaRatio >= MIN_AREA_RATIO &&
-        candidate.areaRatio <= MAX_AREA_RATIO &&
-        candidate.width >= imageData.width * MIN_SIDE_RATIO &&
-        candidate.height >= imageData.height * MIN_SIDE_RATIO &&
-        candidate.aspect >= MIN_ASPECT &&
-        candidate.aspect <= MAX_ASPECT &&
-        candidate.fill >= MIN_FILL &&
-        candidate.colors >= MIN_COLORS &&
-        candidate.ring >= MIN_RING_SUPPORT &&
-        candidate.center >= MIN_CENTER_SCORE &&
-        candidate.minX > 0 &&
-        candidate.minY > 0 &&
-        candidate.maxX < imageData.width - 1 &&
-        candidate.maxY < imageData.height - 1,
-    )
-    .sort((a, b) => b.score - a.score)
+  const global = evaluate(imageData, bg, support, solid)
+  let chosen = global
+    ? {
+      best: global.best,
+      confidence: global.confidence,
+      mode: 'normal',
+      background: bg,
+      offsetX: 0,
+      offsetY: 0,
+    }
+    : null
 
-  if (candidates.length === 0) return null
+  // Si hay un dialogo/panel cuyo color no es el del borde (borde negro por el
+  // video), se busca el sticker dentro de el con su propio fondo.
+  const panel = findPanel(imageData, solid, bg)
+  if (panel) {
+    const subBox = {
+      minX: Math.min(panel.box.maxX - 1, panel.box.minX + 1),
+      minY: Math.min(panel.box.maxY - 1, panel.box.minY + 1),
+      maxX: Math.max(panel.box.minX + 1, panel.box.maxX - 1),
+      maxY: Math.max(panel.box.minY + 1, panel.box.maxY - 1),
+    }
+    const sub = cropImage(imageData, subBox)
+    const subSolid = analyzeContent(sub, panel.color)
+    const panelResult = evaluate(sub, panel.color, panel.ratio, subSolid)
 
-  const [best, second] = candidates
-  // Dos regiones parecidas (p. ej. dos tarjetas): no hay forma segura de elegir.
-  if (second && second.score > best.score * MAX_SECOND_SCORE_RATIO) return null
+    if (panelResult) {
+      chosen = {
+        best: panelResult.best,
+        confidence: panelResult.confidence,
+        mode: 'panel',
+        // El fondo que rodea al sticker es el del panel, no el del borde.
+        background: panel.color,
+        offsetX: subBox.minX,
+        offsetY: subBox.minY,
+      }
+    }
+  }
 
-  const textOutside = solid
-    .filter((component) => isTextLike(component, imageData) && !inside(component, best))
-    .length
-  if (textOutside < MIN_TEXT_COMPONENTS) return null
+  if (!chosen) return null
 
-  const dominance = second ? 1 - Math.min(1, second.score / best.score) : 1
-  const evidence =
-    0.5 * Math.min(1, solid.length / 10) + 0.5 * Math.min(1, textOutside / 4)
-  const confidence =
-    0.3 * support + 0.3 * dominance + 0.2 * best.center + 0.2 * evidence
-
-  if (confidence < MIN_CONFIDENCE) return null
+  const best = chosen.best
+  const confidence = chosen.confidence
 
   // De vuelta a la resolucion original y refinado con la imagen completa: la
   // caja reducida tiene varios px de error por lado.
   const scaleX = sourceWidth / imageData.width
   const scaleY = sourceHeight / imageData.height
   const mapped = {
-    left: Math.max(0, Math.floor(best.minX * scaleX)),
-    top: Math.max(0, Math.floor(best.minY * scaleY)),
+    left: Math.max(0, Math.floor((best.minX + chosen.offsetX) * scaleX)),
+    top: Math.max(0, Math.floor((best.minY + chosen.offsetY) * scaleY)),
     width: 0,
     height: 0,
   }
@@ -454,7 +592,8 @@ export async function detectStickerRegion(image) {
     EDGE_WINDOW_MIN,
     Math.min(EDGE_WINDOW_MAX, Math.round(Math.max(scaleX, scaleY) * 3)),
   )
-  const content = refineBox(fullImage, bg, mapped, window)
+  const effectiveBg = chosen.background
+  const content = refineBox(fullImage, effectiveBg, mapped, window)
 
   // Recorte ajustado al contenido, 2 px hacia adentro y trim del color de fondo
   // como seguro final: es preferible perder 2 px de tarjeta a dejar una linea
@@ -480,7 +619,7 @@ export async function detectStickerRegion(image) {
   try {
     const result = await sharp(cropped)
       .trim({
-        background: { r: bg[0], g: bg[1], b: bg[2] },
+        background: { r: effectiveBg[0], g: effectiveBg[1], b: effectiveBg[2] },
         threshold: TRIM_THRESHOLD,
       })
       .toBuffer({ resolveWithObject: true })
@@ -509,7 +648,8 @@ export async function detectStickerRegion(image) {
       // Caja del contenido ya refinada (antes del inset y del trim).
       content,
       inset: EDGE_INSET,
-      background: bg,
+      mode: chosen.mode,
+      background: effectiveBg,
       confidence: Math.round(confidence * 1000) / 1000,
       colors: best.colors,
       areaRatio: Math.round(best.areaRatio * 1000) / 1000,

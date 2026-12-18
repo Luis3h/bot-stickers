@@ -90,22 +90,10 @@ function ambiguousScreenshot() {
   )
 }
 
-test('captura real de TikTok: recorta la tarjeta sin borde del panel y conserva el texto', async () => {
-  const image = fs.readFileSync(new URL('./fixtures/tiktok-dialog.jpeg', import.meta.url))
-  const result = await detectStickerRegion(image)
-
-  assert.ok(result, 'la captura real debe detectar la tarjeta')
+// Verifica que ningun borde del recorte sea del color de fondo detectado y que
+// la linea de texto del sticker quede completa (sin tocar los bordes).
+async function assertCleanCrop(result, { minTextSpan = 200 } = {}) {
   const { region } = result
-
-  // La tarjeta blanca esta centrada, debajo del video y no es la captura entera.
-  const centerX = region.content.left + region.content.width / 2
-  assert.ok(Math.abs(centerX - 360) <= 20)
-  assert.ok(region.content.top > 900)
-  assert.ok(region.content.width >= 250 && region.content.width <= 380)
-  assert.ok(region.content.height >= 220 && region.content.height <= 360)
-  assert.ok(region.confidence >= 0.6)
-  assert.ok(region.top + region.height < 1450, 'no debe tragarse los botones de abajo')
-
   const { data, info } = await sharp(result.buffer).raw().toBuffer({ resolveWithObject: true })
   const { width, height, channels } = info
   const [bgR, bgG, bgB] = region.background
@@ -116,12 +104,9 @@ test('captura real de TikTok: recorta la tarjeta sin borde del panel y conserva 
   }
   const sameAsBackground = (x, y) => {
     const [r, g, b] = pixelAt(x, y)
-    return (
-      Math.max(Math.abs(r - bgR), Math.abs(g - bgG), Math.abs(b - bgB)) <= 20
-    )
+    return Math.max(Math.abs(r - bgR), Math.abs(g - bgG), Math.abs(b - bgB)) <= 20
   }
 
-  // Ninguna fila/columna del borde puede ser del color del panel oscuro.
   for (let x = 0; x < width; x += 1) {
     assert.equal(sameAsBackground(x, 0), false, `borde superior en x=${x}`)
     assert.equal(sameAsBackground(x, height - 1), false, `borde inferior en x=${x}`)
@@ -131,8 +116,6 @@ test('captura real de TikTok: recorta la tarjeta sin borde del panel y conserva 
     assert.equal(sameAsBackground(width - 1, y), false, `borde derecho en y=${y}`)
   }
 
-  // La banda densa del texto "Que hay pa Robar" sigue completa: no toca ningun
-  // borde del recorte (los fotogramas oscuros de la foto son mas angostos).
   let textTop = height
   let textBottom = -1
   let textLeft = width
@@ -157,11 +140,55 @@ test('captura real de TikTok: recorta la tarjeta sin borde del panel y conserva 
   }
 
   assert.ok(textBottom > textTop, 'debe encontrar el texto del sticker')
-  assert.ok(textRight - textLeft > 200, 'debe ser la linea de texto, no un detalle de la foto')
+  assert.ok(
+    textRight - textLeft > minTextSpan,
+    'debe ser la linea de texto, no un detalle de la foto',
+  )
   assert.ok(textTop >= 3, 'espacio arriba del texto')
   assert.ok(height - 1 - textBottom >= 3, 'espacio abajo del texto')
   assert.ok(textLeft >= 3, 'espacio a la izquierda del texto')
   assert.ok(width - 1 - textRight >= 3, 'espacio a la derecha del texto')
+}
+
+test('captura real de TikTok: recorta la tarjeta sin borde del panel y conserva el texto', async () => {
+  const image = fs.readFileSync(new URL('./fixtures/tiktok-dialog.jpeg', import.meta.url))
+  const result = await detectStickerRegion(image)
+
+  assert.ok(result, 'la captura real debe detectar la tarjeta')
+  const { region } = result
+
+  // La tarjeta blanca esta centrada, debajo del video y no es la captura entera.
+  const centerX = region.content.left + region.content.width / 2
+  assert.ok(Math.abs(centerX - 360) <= 20)
+  assert.ok(region.content.top > 900)
+  assert.ok(region.content.width >= 250 && region.content.width <= 380)
+  assert.ok(region.content.height >= 220 && region.content.height <= 360)
+  assert.ok(region.confidence >= 0.6)
+  assert.ok(region.top + region.height < 1450, 'no debe tragarse los botones de abajo')
+
+  await assertCleanCrop(result)
+})
+
+test('segunda captura real: detecta la tarjeta dentro del dialogo y no el video', async () => {
+  const image = fs.readFileSync(
+    new URL('./fixtures/tiktok-dialog-skeletons.jpeg', import.meta.url),
+  )
+  const result = await detectStickerRegion(image)
+
+  assert.ok(result, 'la captura real debe detectar la tarjeta')
+  const { region } = result
+
+  // El fondo del borde es negro (video), pero el sticker vive en el dialogo gris:
+  // se elige la region anidada, no el video de arriba.
+  assert.equal(region.mode, 'panel')
+  assert.ok(region.top > 900, 'no debe ser el video de arriba')
+  assert.ok(Math.abs(region.left + region.width / 2 - 360) <= 20)
+  assert.ok(region.width >= 250 && region.width <= 380)
+  assert.ok(region.height >= 250 && region.height <= 380)
+  assert.ok(region.confidence >= 0.6)
+  assert.ok(region.top + region.height < 1450, 'no debe tragarse los botones de abajo')
+
+  await assertCleanCrop(result)
 })
 
 test('captura de UI oscura: detecta la tarjeta de la imagen y la recorta', async () => {
