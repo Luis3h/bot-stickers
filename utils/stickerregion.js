@@ -32,7 +32,14 @@ const MIN_COLORS = 12
 const MIN_FILL = 0.25
 const MAX_SECOND_SCORE_RATIO = 0.8
 const MIN_CONFIDENCE = 0.6
-const MARGIN_RATIO = 0.05
+// Refinado del borde a resolucion completa: se busca la transicion fondo ->
+// contenido y se recorta 2 px hacia adentro. Mejor perder 2 px de tarjeta que
+// dejar una linea del panel oscuro.
+const EDGE_WINDOW_MIN = 4
+const EDGE_WINDOW_MAX = 24
+const EDGE_BG_RATIO = 0.5
+const EDGE_INSET = 2
+const TRIM_THRESHOLD = 12
 
 function clamp01(value) {
   return Math.max(0, Math.min(1, value))
@@ -259,6 +266,81 @@ function inside(box, candidate) {
   )
 }
 
+function columnBackgroundRatio(image, bg, x, top, bottom) {
+  if (bottom < top) return 0
+
+  let matching = 0
+  for (let y = top; y <= bottom; y += 1) {
+    const offset = (y * image.width + x) * image.channels
+    const sample = [image.data[offset], image.data[offset + 1], image.data[offset + 2]]
+    if (matchesBackground(sample, bg)) matching += 1
+  }
+
+  return matching / (bottom - top + 1)
+}
+
+function rowBackgroundRatio(image, bg, y, left, right) {
+  if (right < left) return 0
+
+  let matching = 0
+  for (let x = left; x <= right; x += 1) {
+    const offset = (y * image.width + x) * image.channels
+    const sample = [image.data[offset], image.data[offset + 1], image.data[offset + 2]]
+    if (matchesBackground(sample, bg)) matching += 1
+  }
+
+  return matching / (right - left + 1)
+}
+
+// La caja viene de la imagen reducida (varios px de error por lado). Aqui se
+// camina desde afuera hacia adentro en la imagen original y se corta en el
+// primer lado donde el fondo del panel deja de dominar: ese es el borde real.
+function refineBox(image, bg, box, window) {
+  const left = Math.max(0, box.left)
+  const top = Math.max(0, box.top)
+  const right = Math.min(image.width - 1, box.left + box.width - 1)
+  const bottom = Math.min(image.height - 1, box.top + box.height - 1)
+
+  let refinedLeft = left
+  for (let x = Math.max(0, left - window); x <= Math.min(image.width - 1, left + window); x += 1) {
+    if (columnBackgroundRatio(image, bg, x, top, bottom) < EDGE_BG_RATIO) {
+      refinedLeft = x
+      break
+    }
+  }
+
+  let refinedRight = right
+  for (let x = Math.min(image.width - 1, right + window); x >= Math.max(0, right - window); x -= 1) {
+    if (columnBackgroundRatio(image, bg, x, top, bottom) < EDGE_BG_RATIO) {
+      refinedRight = x
+      break
+    }
+  }
+
+  let refinedTop = top
+  for (let y = Math.max(0, top - window); y <= Math.min(image.height - 1, top + window); y += 1) {
+    if (rowBackgroundRatio(image, bg, y, left, right) < EDGE_BG_RATIO) {
+      refinedTop = y
+      break
+    }
+  }
+
+  let refinedBottom = bottom
+  for (let y = Math.min(image.height - 1, bottom + window); y >= Math.max(0, bottom - window); y -= 1) {
+    if (rowBackgroundRatio(image, bg, y, left, right) < EDGE_BG_RATIO) {
+      refinedBottom = y
+      break
+    }
+  }
+
+  return {
+    left: refinedLeft,
+    top: refinedTop,
+    width: Math.max(1, refinedRight - refinedLeft + 1),
+    height: Math.max(1, refinedBottom - refinedTop + 1),
+  }
+}
+
 export async function detectStickerRegion(image) {
   if (!image || image.length === 0) return null
 
@@ -348,42 +430,86 @@ export async function detectStickerRegion(image) {
 
   if (confidence < MIN_CONFIDENCE) return null
 
-  // De vuelta a la resolucion original, con margen para no cortar el borde del
-  // sticker (sombras, antialias).
+  // De vuelta a la resolucion original y refinado con la imagen completa: la
+  // caja reducida tiene varios px de error por lado.
   const scaleX = sourceWidth / imageData.width
   const scaleY = sourceHeight / imageData.height
-  const rawLeft = best.minX * scaleX
-  const rawTop = best.minY * scaleY
-  const rawWidth = best.width * scaleX
-  const rawHeight = best.height * scaleY
-  const margin = Math.max(6, Math.round(Math.max(rawWidth, rawHeight) * MARGIN_RATIO))
-  const left = Math.max(0, Math.round(rawLeft) - margin)
-  const top = Math.max(0, Math.round(rawTop) - margin)
-  const width = Math.min(sourceWidth - left, Math.round(rawWidth) + margin * 2)
-  const height = Math.min(sourceHeight - top, Math.round(rawHeight) + margin * 2)
+  const mapped = {
+    left: Math.max(0, Math.floor(best.minX * scaleX)),
+    top: Math.max(0, Math.floor(best.minY * scaleY)),
+    width: 0,
+    height: 0,
+  }
+  mapped.width = Math.min(sourceWidth - mapped.left, Math.ceil(best.width * scaleX))
+  mapped.height = Math.min(sourceHeight - mapped.top, Math.ceil(best.height * scaleY))
 
-  if (width <= 0 || height <= 0) return null
+  const full = await sharp(normalized.data).raw().toBuffer({ resolveWithObject: true })
+  const fullImage = {
+    data: full.data,
+    width: full.info.width,
+    height: full.info.height,
+    channels: full.info.channels,
+  }
+  const window = Math.max(
+    EDGE_WINDOW_MIN,
+    Math.min(EDGE_WINDOW_MAX, Math.round(Math.max(scaleX, scaleY) * 3)),
+  )
+  const content = refineBox(fullImage, bg, mapped, window)
 
-  const buffer = await sharp(normalized.data)
-    .extract({ left, top, width, height })
-    .toBuffer()
+  // Recorte ajustado al contenido, 2 px hacia adentro y trim del color de fondo
+  // como seguro final: es preferible perder 2 px de tarjeta a dejar una linea
+  // del panel oscuro.
+  const inset = {
+    left: Math.max(0, content.left + EDGE_INSET),
+    top: Math.max(0, content.top + EDGE_INSET),
+    width: 0,
+    height: 0,
+  }
+  inset.width = Math.min(sourceWidth - inset.left, content.width - EDGE_INSET * 2)
+  inset.height = Math.min(sourceHeight - inset.top, content.height - EDGE_INSET * 2)
+
+  if (inset.width <= 0 || inset.height <= 0) return null
+
+  const cropped = await sharp(normalized.data).extract(inset).toBuffer()
+  let buffer = cropped
+  let trimLeft = 0
+  let trimTop = 0
+  let trimmedWidth = inset.width
+  let trimmedHeight = inset.height
+
+  try {
+    const result = await sharp(cropped)
+      .trim({
+        background: { r: bg[0], g: bg[1], b: bg[2] },
+        threshold: TRIM_THRESHOLD,
+      })
+      .toBuffer({ resolveWithObject: true })
+
+    // El trim solo debe quitar restos; si se come media tarjeta, se descarta.
+    if (result.info.width >= inset.width * 0.5 && result.info.height >= inset.height * 0.5) {
+      buffer = result.data
+      // sharp devuelve el desplazamiento con signo contrario (p. ej. -15 si
+      // recorto 15 px de la izquierda).
+      trimLeft = -(result.info.trimOffsetLeft || 0)
+      trimTop = -(result.info.trimOffsetTop || 0)
+      trimmedWidth = result.info.width
+      trimmedHeight = result.info.height
+    }
+  } catch (error) {
+    console.log(`[S] no pude recortar el fondo residual: ${error.message}`)
+  }
 
   return {
     buffer,
     region: {
-      left,
-      top,
-      width,
-      height,
-      // Caja del contenido detectado (sin margen) y margen aplicado: permite
-      // registrar/verificar exactamente que se recorto.
-      content: {
-        left: Math.round(rawLeft),
-        top: Math.round(rawTop),
-        width: Math.round(rawWidth),
-        height: Math.round(rawHeight),
-      },
-      margin,
+      left: inset.left + trimLeft,
+      top: inset.top + trimTop,
+      width: trimmedWidth,
+      height: trimmedHeight,
+      // Caja del contenido ya refinada (antes del inset y del trim).
+      content,
+      inset: EDGE_INSET,
+      background: bg,
       confidence: Math.round(confidence * 1000) / 1000,
       colors: best.colors,
       areaRatio: Math.round(best.areaRatio * 1000) / 1000,

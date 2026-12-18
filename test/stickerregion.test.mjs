@@ -90,7 +90,7 @@ function ambiguousScreenshot() {
   )
 }
 
-test('captura real de TikTok: recorta la tarjeta del sticker con margen del 5%', async () => {
+test('captura real de TikTok: recorta la tarjeta sin borde del panel y conserva el texto', async () => {
   const image = fs.readFileSync(new URL('./fixtures/tiktok-dialog.jpeg', import.meta.url))
   const result = await detectStickerRegion(image)
 
@@ -104,20 +104,64 @@ test('captura real de TikTok: recorta la tarjeta del sticker con margen del 5%',
   assert.ok(region.content.width >= 250 && region.content.width <= 380)
   assert.ok(region.content.height >= 220 && region.content.height <= 360)
   assert.ok(region.confidence >= 0.6)
+  assert.ok(region.top + region.height < 1450, 'no debe tragarse los botones de abajo')
 
-  // Margen del 5% (minimo 6 px) uniforme alrededor del contenido.
-  const expectedMargin = Math.max(
-    6,
-    Math.round(Math.max(region.content.width, region.content.height) * 0.05),
-  )
-  assert.equal(region.margin, expectedMargin)
-  assert.equal(region.left, region.content.left - expectedMargin)
-  assert.equal(region.top, region.content.top - expectedMargin)
-  assert.equal(region.width, region.content.width + expectedMargin * 2)
-  assert.equal(region.height, region.content.height + expectedMargin * 2)
+  const { data, info } = await sharp(result.buffer).raw().toBuffer({ resolveWithObject: true })
+  const { width, height, channels } = info
+  const [bgR, bgG, bgB] = region.background
 
-  // No debe tragarse los botones "Compartir"/"Guardar" que hay debajo.
-  assert.ok(region.top + region.height < 1450)
+  const pixelAt = (x, y) => {
+    const offset = (y * width + x) * channels
+    return [data[offset], data[offset + 1], data[offset + 2]]
+  }
+  const sameAsBackground = (x, y) => {
+    const [r, g, b] = pixelAt(x, y)
+    return (
+      Math.max(Math.abs(r - bgR), Math.abs(g - bgG), Math.abs(b - bgB)) <= 20
+    )
+  }
+
+  // Ninguna fila/columna del borde puede ser del color del panel oscuro.
+  for (let x = 0; x < width; x += 1) {
+    assert.equal(sameAsBackground(x, 0), false, `borde superior en x=${x}`)
+    assert.equal(sameAsBackground(x, height - 1), false, `borde inferior en x=${x}`)
+  }
+  for (let y = 0; y < height; y += 1) {
+    assert.equal(sameAsBackground(0, y), false, `borde izquierdo en y=${y}`)
+    assert.equal(sameAsBackground(width - 1, y), false, `borde derecho en y=${y}`)
+  }
+
+  // La banda densa del texto "Que hay pa Robar" sigue completa: no toca ningun
+  // borde del recorte (los fotogramas oscuros de la foto son mas angostos).
+  let textTop = height
+  let textBottom = -1
+  let textLeft = width
+  let textRight = -1
+  for (let y = Math.floor(height / 2); y < height; y += 1) {
+    let dark = 0
+    let minX = width
+    let maxX = -1
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b] = pixelAt(x, y)
+      if (0.299 * r + 0.587 * g + 0.114 * b >= 90) continue
+      dark += 1
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+    }
+    // La linea de texto es ancha; los detalles oscuros de la foto, no.
+    if (dark < 40 || maxX - minX < 150) continue
+    textTop = Math.min(textTop, y)
+    textBottom = Math.max(textBottom, y)
+    textLeft = Math.min(textLeft, minX)
+    textRight = Math.max(textRight, maxX)
+  }
+
+  assert.ok(textBottom > textTop, 'debe encontrar el texto del sticker')
+  assert.ok(textRight - textLeft > 200, 'debe ser la linea de texto, no un detalle de la foto')
+  assert.ok(textTop >= 3, 'espacio arriba del texto')
+  assert.ok(height - 1 - textBottom >= 3, 'espacio abajo del texto')
+  assert.ok(textLeft >= 3, 'espacio a la izquierda del texto')
+  assert.ok(width - 1 - textRight >= 3, 'espacio a la derecha del texto')
 })
 
 test('captura de UI oscura: detecta la tarjeta de la imagen y la recorta', async () => {
