@@ -264,3 +264,129 @@ test('captura sin una imagen clara (solo texto y botones): no se recorta', async
 
   assert.equal(await detectStickerRegion(image), null)
 })
+
+// --- Falsos positivos de la segunda pasada (panel): no deben recortarse ---
+
+function skyPhoto() {
+  return svg(
+    720,
+    960,
+    `
+    <rect width="720" height="960" fill="#8ecae6"/>
+    <circle cx="360" cy="250" r="110" fill="#ffb703"/>
+    <path d="M0 560 L180 400 L360 560 L540 390 L720 560 Z" fill="#6a994e"/>
+    <rect y="560" width="720" height="400" fill="#386641"/>
+    <rect x="300" y="650" width="120" height="140" fill="#bc4749"/>
+    <path d="M290 650 L360 585 L430 650 Z" fill="#f2e8cf"/>
+    <rect x="330" y="730" width="40" height="60" fill="#6c584c"/>
+  `,
+  )
+}
+
+function wallPhoto() {
+  return svg(
+    720,
+    720,
+    `
+    <rect width="720" height="720" fill="#f7f7f5"/>
+    <rect x="170" y="90" width="380" height="320" fill="#e8d5b7"/>
+    <text x="360" y="170" text-anchor="middle" font-family="Arial Black" font-size="44" fill="#5d4037">FAMILIA</text>
+    <text x="360" y="215" text-anchor="middle" font-family="Arial" font-size="36" fill="#5d4037">2026</text>
+    <circle cx="360" cy="300" r="62" fill="#f0c8a0"/>
+    <circle cx="338" cy="290" r="8" fill="#333"/>
+    <circle cx="382" cy="290" r="8" fill="#333"/>
+    <path d="M335 325 Q360 345 385 325" stroke="#333" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <rect x="250" y="560" width="220" height="30" fill="#8d6e63"/>
+    <rect x="300" y="500" width="120" height="60" rx="10" fill="#c0392b"/>
+    <circle cx="60" cy="60" r="40" fill="#ffffff" stroke="#999" stroke-width="6"/>
+    <rect x="640" y="60" width="50" height="80" rx="8" fill="#dddddd"/>
+    <rect x="40" y="560" width="90" height="110" fill="#7a5c3e"/>
+    <circle cx="85" cy="530" r="45" fill="#2e7d32"/>
+  `,
+  )
+}
+
+function nightPhoto() {
+  return svg(
+    720,
+    960,
+    `
+    <rect width="720" height="960" fill="#0b1020"/>
+    <circle cx="360" cy="420" r="230" fill="#5c4a12"/>
+    <circle cx="360" cy="420" r="150" fill="#c99a1e"/>
+    <circle cx="360" cy="420" r="90" fill="#ffe066"/>
+    <circle cx="360" cy="420" r="38" fill="#fff3b0"/>
+    <rect x="340" y="540" width="40" height="180" fill="#2b2b2b"/>
+    <rect x="280" y="720" width="160" height="30" fill="#1f1f1f"/>
+    <circle cx="120" cy="160" r="4" fill="#ffffff"/>
+    <circle cx="600" cy="220" r="3" fill="#ffffff"/>
+  `,
+  )
+}
+
+function meme() {
+  return svg(
+    720,
+    900,
+    `
+    <rect width="720" height="900" fill="#ffffff"/>
+    <text x="360" y="70" text-anchor="middle" font-family="Arial Black" font-size="52" fill="#111">CUANDO EL CODIGO</text>
+    <text x="360" y="130" text-anchor="middle" font-family="Arial Black" font-size="52" fill="#111">FUNCIONA</text>
+    <rect x="90" y="190" width="540" height="500" fill="#4a6fa5"/>
+    <circle cx="360" cy="380" r="90" fill="#f4d03f"/>
+    <circle cx="330" cy="360" r="14" fill="#111"/>
+    <circle cx="390" cy="360" r="14" fill="#111"/>
+    <path d="M320 420 Q360 460 400 420" stroke="#111" stroke-width="12" fill="none" stroke-linecap="round"/>
+    <rect x="270" y="500" width="180" height="140" rx="30" fill="#e74c3c"/>
+    <text x="360" y="780" text-anchor="middle" font-family="Arial Black" font-size="52" fill="#111">YO:</text>
+    <text x="360" y="850" text-anchor="middle" font-family="Arial Black" font-size="52" fill="#111">SIN SABER POR QUE</text>
+  `,
+  )
+}
+
+function chatScreenshot() {
+  return svg(
+    720,
+    1280,
+    `
+    <rect width="720" height="1280" fill="#efeae2"/>
+    <rect width="720" height="100" fill="#075e54"/>
+    <text x="90" y="62" font-family="Arial" font-size="32" fill="#fff">Familia</text>
+    <circle cx="46" cy="50" r="24" fill="#aaa"/>
+    <rect x="30" y="140" width="420" height="90" rx="12" fill="#ffffff"/>
+    <rect x="50" y="160" width="320" height="14" rx="7" fill="#999"/>
+    <rect x="50" y="190" width="220" height="14" rx="7" fill="#bbb"/>
+    <rect x="270" y="260" width="420" height="90" rx="12" fill="#dcf8c6"/>
+    <rect x="290" y="280" width="300" height="14" rx="7" fill="#7a8a6a"/>
+    <rect x="290" y="310" width="200" height="14" rx="7" fill="#9aa88a"/>
+    <rect x="30" y="380" width="360" height="90" rx="12" fill="#ffffff"/>
+    <rect x="50" y="400" width="260" height="14" rx="7" fill="#999"/>
+    <rect x="50" y="430" width="180" height="14" rx="7" fill="#bbb"/>
+    <rect x="330" y="500" width="360" height="90" rx="12" fill="#dcf8c6"/>
+    <rect x="350" y="520" width="260" height="14" rx="7" fill="#7a8a6a"/>
+    <rect y="1180" width="720" height="100" fill="#f0f0f0"/>
+    <rect x="30" y="1200" width="560" height="56" rx="28" fill="#ffffff"/>
+    <circle cx="660" cy="1228" r="28" fill="#075e54"/>
+  `,
+  )
+}
+
+test('foto con cielo liso: no se recorta', async () => {
+  assert.equal(await detectStickerRegion(await png(skyPhoto())), null)
+})
+
+test('foto con pared lisa y un cuadro centrado: no se recorta', async () => {
+  assert.equal(await detectStickerRegion(await png(wallPhoto())), null)
+})
+
+test('foto nocturna con un objeto iluminado: no se recorta', async () => {
+  assert.equal(await detectStickerRegion(await png(nightPhoto())), null)
+})
+
+test('meme con texto arriba y abajo: no se recorta', async () => {
+  assert.equal(await detectStickerRegion(await png(meme())), null)
+})
+
+test('captura de chat de WhatsApp: no se recorta', async () => {
+  assert.equal(await detectStickerRegion(await png(chatScreenshot())), null)
+})
