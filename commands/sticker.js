@@ -2,13 +2,18 @@ import { downloadMedia, resolveMedia } from '../utils/media.js'
 import { createStickerMedia } from '../utils/stickers.js'
 import { sendBotSticker } from '../utils/channel.js'
 import { extractFirstFrame } from '../utils/ffmpeg.js'
+import { detectStickerRegion } from '../utils/stickerregion.js'
+import { parseNoCrop } from '../utils/stickerargs.js'
+import { perfEnabled } from '../utils/perf.js'
 
 export default {
   name: 's',
-  usage: '.s',
-  description: 'Convierte una imagen o video adjunto o citado en sticker (sin sonido).',
+  usage: '.s [-n]',
+  description:
+    'Convierte una imagen o video adjunto o citado en sticker (sin sonido). En capturas de pantalla recorta la zona del sticker; con -n convierte la imagen completa.',
 
   async run(ctx) {
+    const { noCrop } = parseNoCrop(ctx.argsText)
     const media = resolveMedia(ctx.message.message)
 
     if (!media || (media.kind !== 'image' && media.kind !== 'video')) {
@@ -36,6 +41,26 @@ export default {
         console.log(`[ERROR] No pude extraer el primer fotograma: ${error.message}`)
         await ctx.reply('No pude extraer un fotograma del video. Prueba con otro.')
         return
+      }
+    } else if (!noCrop) {
+      // Captura de pantalla: se busca la zona del sticker dentro de la UI. Si no
+      // hay una region confiable se usa la imagen completa, como siempre.
+      try {
+        const detected = await detectStickerRegion(image)
+
+        if (detected) {
+          image = detected.buffer
+          if (perfEnabled()) {
+            const { left, top, width, height, confidence } = detected.region
+            console.log(
+              `[S] region detectada x=${left} y=${top} ${width}x${height} confianza=${confidence}`,
+            )
+          }
+        } else if (perfEnabled()) {
+          console.log('[S] sin region de sticker clara: convierto la imagen completa')
+        }
+      } catch (error) {
+        console.log(`[ERROR] No pude analizar la region del sticker: ${error.message}`)
       }
     }
 

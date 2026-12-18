@@ -10,11 +10,18 @@ Todo se escribe con el prefijo `.` en el chat. La IA se despierta mencionando **
 
 | Comando | Qué hace | Ejemplo |
 |---------|----------|---------|
-| `.s` | Sticker estático desde la imagen o video adjunto/citado. | Envía una foto con `.s` |
+| `.s [-n]` | Sticker estático desde la imagen o video adjunto/citado. En capturas de pantalla recorta la zona del sticker; `-n` convierte la imagen completa. | Envía una foto con `.s` |
 | `.ss [-c] [inicio [fin]] [nombre]` | Sticker animado con sonido desde video o enlace; una foto de Pinterest/X se convierte en sticker estático. Rangos y modo completo: [detalles](ss.md). | `.ss https://vt.tiktok.com/ZSGmCBK96/` |
 | `.fotoaudio` | Crea un video con la foto adjunta y el audio citado (o al revés). | Foto + audio citado con `.fotoaudio` |
 | `.write [estilo] <texto>` | Sticker Brat de texto en 6 estilos (`1`-`6` o nombre), con emojis. | `.write 2 Hola PixelBot` |
 | `.img <descripción>` | Imagen generada con IA (Pollinations.ai); agrega `sticker` para enviarla como sticker. | `.img un gato astronauta` |
+
+Ejemplo de `.s` con una captura de pantalla:
+
+```
+.s        detecta y recorta la zona del sticker
+.s -n     convierte la captura completa
+```
 
 Ejemplo de `.ss` con recorte:
 

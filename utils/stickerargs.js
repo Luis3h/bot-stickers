@@ -9,6 +9,13 @@ const DURATION_PATTERNS = [
   /\b(?:completo|completa|entero|entera|todo\s+el\s+video)\b/gi,
 ]
 
+// ".s -n": convierte la imagen completa sin recortar la region detectada.
+const NO_CROP_FLAG = /(^|\s)-n(?=\s|$)/i
+
+export function parseNoCrop(raw) {
+  return { noCrop: NO_CROP_FLAG.test(String(raw || '')) }
+}
+
 // Separa el tramo ("15 119", "10-20", "10") y el modo completo del texto de .ss.
 // Las palabras de modo se quitan para que no terminen como nombre del sticker.
 export function parseStickerArgs(raw) {

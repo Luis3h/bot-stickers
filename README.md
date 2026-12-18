@@ -77,6 +77,8 @@ Está pensado para **Windows** y se ejecuta desde PowerShell o la terminal del s
 | Utilidades | Encuestas, clima, traducción, QR con estilos, AFK, ship y ruleta. | `.poll`, `.clima`, `.traducir`, `.qr` |
 | IA | Chat con personalidad que aprende del grupo y usa herramientas del bot. | `@pixelbot`, `.pausa`, `.estilo` |
 
+En capturas de pantalla, `.s` detecta la zona del sticker dentro de la interfaz y recorta solo esa región; con `.s -n` se convierte la captura completa. Si la detección no es confiable (varias regiones parecidas, foto normal, sticker con transparencia) se usa la imagen entera como antes.
+
 El catálogo completo, con sintaxis y ejemplos, está en [docs/COMMANDS.md](docs/COMMANDS.md).
 
 ## Instalación rápida

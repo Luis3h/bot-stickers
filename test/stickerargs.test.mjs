@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseStickerArgs, secondsArg, stickerToolArgs } from '../utils/stickerargs.js'
+import { parseNoCrop, parseStickerArgs, secondsArg, stickerToolArgs } from '../utils/stickerargs.js'
 
 test('parseStickerArgs: -c con rango explicito llega hasta el fin pedido', () => {
   assert.deepEqual(parseStickerArgs('-c 15 119'), {
@@ -72,6 +72,13 @@ test('stickerToolArgs: enlace y nombre', () => {
     stickerToolArgs({ enlace: 'https://youtu.be/x', nombre: 'mi sticker' }),
     'https://youtu.be/x mi sticker',
   )
+})
+
+test('parseNoCrop: -n desactiva el recorte automatico de .s', () => {
+  assert.equal(parseNoCrop('-n').noCrop, true)
+  assert.equal(parseNoCrop('hola -n').noCrop, true)
+  assert.equal(parseNoCrop('-normal').noCrop, false)
+  assert.equal(parseNoCrop('').noCrop, false)
 })
 
 test('secondsArg: numeros, "10s", "1:20" y "minuto 1"', () => {
