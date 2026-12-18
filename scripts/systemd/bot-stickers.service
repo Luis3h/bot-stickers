@@ -1,0 +1,22 @@
+# Unidad systemd para el bot de stickers.
+# 1) Ajusta User, WorkingDirectory y ExecStart a tu instalación.
+# 2) sudo cp scripts/systemd/bot-stickers.service /etc/systemd/system/
+# 3) sudo systemctl daemon-reload && sudo systemctl enable --now bot-stickers
+
+[Unit]
+Description=Bot de stickers de WhatsApp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=TU_USUARIO
+WorkingDirectory=/ruta/a/bot-stickers
+ExecStart=/usr/bin/env node scripts/watchdog.mjs
+Restart=always
+RestartSec=10
+# El watchdog ya reinicia al bot con backoff; systemd reinicia al watchdog.
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

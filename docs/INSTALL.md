@@ -139,6 +139,10 @@ Si actualizaste Baileys, `npm install` vuelve a aplicar el parche.
 
 - **Panel web:** con el bot corriendo, abre `http://127.0.0.1:8787` usando el `PANEL_TOKEN` de tu `.env`.
 - **Watchdog:** `npm run watchdog` vigila que el bot no se cuelgue; `npm run install-task` lo registra como tarea programada de Windows.
+  - **Linux/Termux:** `npm run watchdog:portable` (o `bash scripts/watchdog.sh`). El `.ps1` es solo para Windows.
+  - **pm2:** `pm2 start ecosystem.config.cjs` (pm2 vigila al watchdog y el watchdog al bot).
+  - **systemd:** copia `scripts/systemd/bot-stickers.service` a `/etc/systemd/system/`, ajusta usuario y rutas, y ejecuta `sudo systemctl enable --now bot-stickers`.
+  - En Termux, arranca el watchdog desde `~/.bashrc` o con `termux-services` para que sobreviva al cierre de la sesión.
 - **Respaldos:** `npm run backup` guarda la base de datos, `auth/` y `.env` en `%LOCALAPPDATA%\pixelbot\backups`.
 
 ## ¿Algo no funciona?

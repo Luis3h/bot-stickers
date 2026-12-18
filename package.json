@@ -13,6 +13,7 @@
     "backup": "node scripts/backup.mjs",
     "reset:memory": "node scripts/reset-memory.mjs",
     "watchdog": "powershell -ExecutionPolicy Bypass -File scripts/watchdog.ps1",
+    "watchdog:portable": "node scripts/watchdog.mjs",
     "install-task": "powershell -ExecutionPolicy Bypass -File scripts/install-task.ps1",
     "postinstall": "node scripts/patch-baileys.mjs"
   },
