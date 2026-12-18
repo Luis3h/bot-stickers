@@ -1,6 +1,6 @@
 # Mejoras pendientes
 
-Sugerencias registradas el 2026-12-18 para futuras sesiones. El bloque 2 ya está implementado; el resto sigue pendiente.
+Sugerencias registradas el 2026-12-18 para futuras sesiones. Los bloques 2 y 6 ya están implementados; el resto sigue pendiente.
 
 Se pueden tomar en cualquier orden; cada bloque es independiente salvo donde se indique.
 
@@ -50,13 +50,13 @@ Se pueden tomar en cualquier orden; cada bloque es independiente salvo donde se 
 
 ## 6. Higiene del proyecto
 
-- [ ] Corregir `license` en `package.json`: hay `LICENSE` pero dice `UNLICENSED`.
-- [ ] Ampliar `.github/workflows/ci.yml`:
-  - [ ] matriz de Node `[20, 22]`
-  - [ ] `permissions: contents: read`
-- [ ] Agregar tests de integración:
-  - [ ] desconexión a mitad de un mensaje
-  - [ ] `ffmpeg` colgado
-  - [ ] SQLite corrupto
-- [ ] Crear `SECURITY.md` y `PRIVACY.md` documentando `auth/` y `data/pixelbot.sqlite`
+- [x] Corregir `license` en `package.json`: hay `LICENSE` pero dice `UNLICENSED`.
+- [x] Ampliar `.github/workflows/ci.yml`:
+  - [x] matriz de Node `[20, 22]`
+  - [x] `permissions: contents: read`
+- [x] Agregar tests de integración:
+  - [x] desconexión a mitad de un mensaje
+  - [x] `ffmpeg` colgado
+  - [x] SQLite corrupto
+- [x] Crear `SECURITY.md` y `PRIVACY.md` documentando `auth/` y `data/pixelbot.sqlite`
       (sesión de WhatsApp y datos del bot; nunca compartirlos).

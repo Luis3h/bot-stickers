@@ -53,7 +53,8 @@ export function audioFileName(raw) {
   return `${base || DEFAULT_NAME}.mp3`
 }
 
-function runProcess(command, args, timeout = FFMPEG_TIMEOUT_MS) {
+// Exportada para poder probar el corte por timeout cuando el proceso se cuelga.
+export function runProcess(command, args, timeout = FFMPEG_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     let stdout = ''
     let stderr = ''

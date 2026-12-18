@@ -2,7 +2,7 @@
   "name": "bot-stickers",
   "version": "3.12.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "Bot personal de stickers para WhatsApp",
   "main": "index.js",

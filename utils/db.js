@@ -145,17 +145,28 @@ export function initDb(filePath = config.paths.db) {
   const target = filePath || path.join(config.paths.root, 'data', 'pixelbot.sqlite')
   fs.mkdirSync(path.dirname(target), { recursive: true })
 
-  db = new Database(target)
-  db.pragma('journal_mode = WAL')
-  db.pragma('busy_timeout = 5000')
-  db.pragma('foreign_keys = ON')
-  db.exec(SCHEMA)
-  ensureColumns(db)
-  // WhatsApp descarta los votos fromMe de dispositivos vinculados: cualquier
-  // fila vieja del bot es un fantasma que nunca existió en la encuesta real.
-  db.prepare("DELETE FROM poll_votes WHERE voter_name = 'PixelBot'").run()
-  migrateLegacy(db)
+  // La base se abre en local y solo se publica si quedó lista: si el archivo
+  // está corrupto, no dejamos un handle roto en el singleton (ni el archivo
+  // bloqueado) para que el siguiente intento pueda reintentar o recuperarse.
+  const opened = new Database(target)
+  try {
+    opened.pragma('journal_mode = WAL')
+    opened.pragma('busy_timeout = 5000')
+    opened.pragma('foreign_keys = ON')
+    opened.exec(SCHEMA)
+    ensureColumns(opened)
+    // WhatsApp descarta los votos fromMe de dispositivos vinculados: cualquier
+    // fila vieja del bot es un fantasma que nunca existió en la encuesta real.
+    opened.prepare("DELETE FROM poll_votes WHERE voter_name = 'PixelBot'").run()
+    migrateLegacy(opened)
+  } catch (error) {
+    try {
+      opened.close()
+    } catch {}
+    throw error
+  }
 
+  db = opened
   return db
 }
 
