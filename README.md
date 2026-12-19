@@ -6,7 +6,7 @@ Bot personal de WhatsApp para crear stickers, descargar videos y música, y juga
 ![Baileys](https://img.shields.io/badge/Baileys-7.2.3-25D366?logo=whatsapp&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
 ![Licencia](https://img.shields.io/badge/Licencia-Propietaria-lightgrey)
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-3.14.0-blue)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-3.15.0-blue)
 
 ## Índice
 
