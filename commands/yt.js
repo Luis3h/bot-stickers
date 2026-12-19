@@ -1,6 +1,16 @@
 import sharp from 'sharp'
 import { isSmallTalkRequest } from '../utils/intent.js'
-import { downloadYtMusicAudio, extractYoutubeVideoId, fetchYtMusicSong, formatDuration, MAX_AUDIO_BYTES } from '../utils/ytmusic.js'
+import {
+  cacheKeyFor,
+  downloadYtMusicAudio,
+  extractYoutubeVideoId,
+  fetchYtMusicSong,
+  formatDuration,
+  MAX_AUDIO_BYTES,
+  touchMusicCache,
+} from '../utils/ytmusic.js'
+import { PREFETCH_TTL_MS, createPrefetchQueue } from '../utils/yt-prefetch.js'
+import { perfRun, perfStage } from '../utils/perf.js'
 import { responder, sendTracked } from '../utils/outgoing.js'
 import { senderJid } from '../utils/roles.js'
 import {
@@ -176,7 +186,7 @@ export async function deliverSongBundle({
 
     if (card) {
       try {
-        const sentCard = await send({ text: card }, options)
+        const sentCard = await perfStage('enviar tarjeta', () => send({ text: card }, options))
         const quote = quoteFromSent(sentCard)
 
         if (quote) {
@@ -194,7 +204,7 @@ export async function deliverSongBundle({
   }
 
   try {
-    await send(content, audioOptions)
+    await perfStage('enviar audio', () => send(content, audioOptions))
     return { outcome: 'audio', cardSent, cardError }
   } catch (error) {
     try {
@@ -304,6 +314,41 @@ export function releaseYtDownload(key) {
   if (key) activeDownloads.delete(key)
 }
 
+// Prefetch: la descarga empieza mientras el usuario lee la tarjeta. Una sola
+// cancion a la vez, en la cola de musica (nunca en la de stickers) y con TTL de
+// 5 min: si no se confirma, la cache borra el archivo.
+const prefetchQueue = createPrefetchQueue({
+  armTimer: (fn, ms) => {
+    const timer = setTimeout(fn, ms)
+    timer.unref?.()
+  },
+})
+
+function prefetchKey(info) {
+  return `${info?.jid || ''}:${info?.sender || ''}`
+}
+
+export function startSongPrefetch({ info, url, duration = 0 } = {}) {
+  const id = cacheKeyFor(url)
+  if (!id) return null
+
+  const entry = prefetchQueue.start(
+    prefetchKey(info),
+    async () => {
+      const { runMusic } = await import('../utils/commands.js')
+      return perfRun('yt-prefetch', () =>
+        runMusic(() => downloadYtMusicAudio(url, { ttlMs: PREFETCH_TTL_MS, duration })),
+      )
+    },
+    { ttlMs: PREFETCH_TTL_MS },
+  )
+
+  // Si nadie confirma, el rechazo del prefetch no debe quedar sin manejar.
+  entry?.promise.catch(() => {})
+
+  return entry ? { id, ...entry } : null
+}
+
 // Segundo paso: solo aqui se descarga el audio, despues del "sí" del usuario.
 export async function executePendingYt(sock, message, action, reply) {
   const jid = message?.key?.remoteJid
@@ -348,9 +393,29 @@ async function downloadAndSendYt(sock, message, action, reply) {
   let audio
 
   try {
-    // Se usa el mismo limite de descargas pesadas que el comando .yt.
-    const { runHeavy } = await import('../utils/commands.js')
-    ;({ audio } = await runHeavy(() => downloadYtMusicAudio(action.url)))
+    // Si el prefetch lanzado al mostrar la tarjeta ya tiene el audio, solo se
+    // espera ese envio. Su cache se alarga a 24 h porque el usuario confirmo.
+    const prefetched = prefetchQueue.take(`${jid}:${senderJid(message)}`)
+
+    if (prefetched) {
+      try {
+        ;({ audio } = await prefetched.promise)
+        touchMusicCache(prefetched.id)
+        console.log(`[YT] Prefetch reutilizado para ${prefetched.id}`)
+      } catch (error) {
+        // Una mezcla demasiado larga no mejora reintentando: se avisa y se corta.
+        if (error.code === 'TOO_LARGE') throw error
+        console.log(`[WARN] El prefetch de .yt fallo (${error.message}); descargo de nuevo.`)
+      }
+    }
+
+    if (!audio) {
+      // La musica tiene su propia cola: no espera detrás de un sticker.
+      const { runMusic } = await import('../utils/commands.js')
+      ;({ audio } = await perfRun('yt-download', () =>
+        runMusic(() => downloadYtMusicAudio(action.url, { duration: action.song?.duration })),
+      ))
+    }
   } catch (error) {
     if (error.code === 'TOO_LARGE') {
       const maxMb = Math.round(MAX_AUDIO_BYTES / (1024 * 1024))
@@ -385,12 +450,14 @@ async function downloadAndSendYt(sock, message, action, reply) {
   }
 
   const song = action.song || {}
-  const result = await deliverSongBundle({
-    send: (content, options) => sendTracked(sock, jid, content, options),
-    audio,
-    song,
-    options: sendOptions,
-  })
+  const result = await perfRun('yt-send', () =>
+    deliverSongBundle({
+      send: (content, options) => sendTracked(sock, jid, content, options),
+      audio,
+      song,
+      options: sendOptions,
+    }),
+  )
 
   if (result.error) {
     console.log(`[ERROR] Descargue el audio .yt pero no pude enviarlo: ${result.error.message}`)
@@ -455,7 +522,7 @@ export default {
       let result
       try {
         // Primer paso: solo metadata y portada. Aun no se baja ningun audio.
-        result = await fetchYtMusicSong(query)
+        result = await perfRun('yt-search', () => fetchYtMusicSong(query))
       } catch (error) {
         if (!isSongRequestCurrent(info, generation)) return
 
@@ -480,6 +547,10 @@ export default {
         await ctx.reply('No pude enviar la información de la canción. Intenta de nuevo.')
         return
       }
+
+      // La descarga arranca ya, mientras el usuario lee la tarjeta. Si no
+      // confirma en 5 min, la entrada y su archivo se descartan.
+      startSongPrefetch({ info, url, duration: song.duration })
 
       // Se guarda el id de la tarjeta para reconocer el "sí" aunque el usuario la
       // responda sin mencionar al bot. La cancion se mantiene mas tiempo que una

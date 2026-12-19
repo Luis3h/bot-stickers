@@ -160,6 +160,10 @@ export default {
   // varios ffmpeg a la vez saturan la CPU y Baileys pierde el keep alive.
   concurrency: {
     heavy: 1,
+    // Musica (.yt, .mp3, .audio...): cola propia para no esperar detras de un
+    // sticker y para que el prefetch de .yt no ocupe el slot de los pesados.
+    // Minimo 2: el comando de busqueda y su prefetch corren a la vez.
+    music: 2,
     light: 4,
   },
 
@@ -278,6 +282,8 @@ export default {
     auth: path.join(root, 'auth'),
     temp: path.join(root, 'data', 'tmp'),
     stickers: path.join(root, 'data', 'stickers'),
+    // Audios de .yt ya descargados y listos para enviar (se limpian solos).
+    musicCache: path.join(root, 'data', 'cache', 'yt-audio'),
     // Los JSON viejos solo se usan para migrar una vez a SQLite; ya no se escriben.
     memory: path.join(root, 'data', 'ai-memory.json'),
     groups: path.join(root, 'data', 'groups.json'),

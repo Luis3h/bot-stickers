@@ -181,21 +181,23 @@ class Semaphore {
 
 const pools = {
   heavy: new Semaphore(config.concurrency?.heavy ?? 3),
+  // Dos como minimo: el comando .yt y su prefetch corren en paralelo.
+  music: new Semaphore(Math.max(2, config.concurrency?.music ?? 2)),
   light: new Semaphore(config.concurrency?.light ?? 5),
   ai: new Semaphore(config.concurrency?.ai ?? 2),
 }
 
 const POOL_BY_COMMAND = {
   tiktok: pools.heavy,
-  youtube: pools.heavy,
-  yt: pools.heavy,
+  youtube: pools.music,
+  yt: pools.music,
   ss: pools.heavy,
   dl: pools.heavy,
   fotoaudio: pools.heavy,
-  audio: pools.heavy,
-  mp3: pools.heavy,
-  tomp3: pools.heavy,
-  extractaudio: pools.heavy,
+  audio: pools.music,
+  mp3: pools.music,
+  tomp3: pools.music,
+  extractaudio: pools.music,
   s: pools.light,
   tts: pools.light,
   ia: pools.ai,
@@ -216,6 +218,11 @@ async function withPool(pool, task) {
 // Tareas pesadas fuera de un comando (por ejemplo, descargar el audio tras confirmar un .yt).
 export async function runHeavy(task) {
   return withPool(pools.heavy, task)
+}
+
+// Descargas de musica fuera de un comando (confirmacion y prefetch de .yt).
+export async function runMusic(task) {
+  return withPool(pools.music, task)
 }
 
 async function execute(sock, message, parsed, { text = '', react = true, rateChecked = false } = {}) {

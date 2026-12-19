@@ -3,20 +3,38 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import config from '../config.js'
+import { perfStage, perfTool } from './perf.js'
 
 const execFileAsync = promisify(execFile)
 
 const MAX_AUDIO_BYTES = 16 * 1024 * 1024
 const DOWNLOAD_TIMEOUT = 300000
-const AUDIO_BITRATE = '80K'
 const CONCURRENT_FRAGMENTS = '2'
-const AUDIO_EXTENSIONS = ['.mp3']
+// Bitrate maximo esperado del selector: sirve para rechazar mezclas largas
+// antes de bajar nada (--max-filesize no aborta temprano en formatos HLS).
+const ESTIMATED_MAX_ABR = 70000
+// Menor bitrate disponible que siga sonando bien: opus ~50-70 kbps.
+// Si YouTube no lo ofrece, cae al m4a original o a lo mejor disponible.
+const AUDIO_SELECTOR = 'bestaudio[abr<=70]/bestaudio[ext=m4a]/bestaudio'
+const AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.ogg', '.opus', '.webm', '.aac']
 const THUMBNAIL_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp']
 const VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/
 const COOKIE_ARGS = new Set(['--cookies', '--cookies-from-browser'])
 // YouTube degrada las sesiones con cookies (devuelve solo storyboards) y yt-dlp
 // responde "Requested format is not available". En ese caso reintentamos sin cookies.
 const COOKIE_FALLBACK = /Requested format is not available|The page needs to be reloaded|Sign in to confirm/i
+const MAX_FILESIZE_ERROR = /max-filesize|larger than|exceeds the maximum/i
+
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000
+const CACHE_MAX_BYTES = 256 * 1024 * 1024
+
+// Cache en disco de audios ya descargados y listos para enviar. El prefetch
+// escribe con TTL corto (5 min) y la confirmacion lo alarga a 24 h.
+const musicCache = {
+  dir: config.paths.musicCache,
+  ttlMs: CACHE_TTL_MS,
+  maxBytes: CACHE_MAX_BYTES,
+}
 
 function codedError(code, message) {
   const error = new Error(message)
@@ -189,48 +207,74 @@ function withoutCookieArgs(args) {
   return out
 }
 
+// Comando de descarga de audio: sin video, sin playlist, con tope de tamaño
+// ANTES de bajar bytes y timeouts para que un socket colgado no bloquee la cola.
+export function buildAudioArgs(dir, target, { fragments = true, maxBytes = MAX_AUDIO_BYTES, extraArgs = [] } = {}) {
+  const args = [
+    '--no-warnings',
+    '--no-progress',
+    '--force-ipv4',
+    '--no-playlist',
+    '-f',
+    AUDIO_SELECTOR,
+    '--max-filesize',
+    String(maxBytes),
+    '--socket-timeout',
+    '30',
+    '--retries',
+    '3',
+    '--fragment-retries',
+    '3',
+  ]
+
+  // Descargar fragmentos en paralelo acelera, pero algunos videos/redes
+  // devuelven 403 con -N. El fallback reintenta sin fragmentos.
+  if (fragments) args.push('-N', CONCURRENT_FRAGMENTS)
+
+  args.push(...extraArgs)
+  args.push('-o', path.join(dir, '%(id)s.%(ext)s'), target)
+
+  return args
+}
+
 function buildArgs(dir, target, { downloadAudio, withCookies, fragments = true }) {
+  const extraArgs = Array.isArray(config.ytDlpArgs) ? config.ytDlpArgs : []
+  const cookies = withCookies ? extraArgs : withoutCookieArgs(extraArgs)
+
+  if (downloadAudio) return buildAudioArgs(dir, target, { fragments, extraArgs: cookies })
+
+  // Primer paso: solo leemos metadata y portada, sin bajar el audio.
   const args = [
     '--no-warnings',
     '--no-progress',
     '--force-ipv4',
     '--playlist-end',
     '1',
+    '--no-check-formats',
+    '--skip-download',
+    '--write-info-json',
+    '--write-thumbnail',
   ]
 
-  if (downloadAudio) {
-    args.push(
-      '-x',
-      '--audio-format',
-      'mp3',
-      '--audio-quality',
-      AUDIO_BITRATE,
-      '-f',
-      'bestaudio/best',
-    )
+  // En una busqueda el target es una lista de resultados: --no-playlist la rompe.
+  if (extractYoutubeVideoId(target)) args.push('--no-playlist')
 
-    // Descargar fragmentos en paralelo acelera, pero algunos videos/redes
-    // devuelven 403 con -N. El fallback reintenta sin fragmentos.
-    if (fragments) args.push('-N', CONCURRENT_FRAGMENTS)
-  } else {
-    // Primer paso: solo leemos metadata y portada, sin bajar el audio.
-    args.push('--no-check-formats', '--skip-download', '--write-info-json', '--write-thumbnail')
-  }
-
-  const extraArgs = Array.isArray(config.ytDlpArgs) ? config.ytDlpArgs : []
-  args.push(...(withCookies ? extraArgs : withoutCookieArgs(extraArgs)))
-
+  args.push(...cookies)
   args.push('-o', path.join(dir, '%(id)s.%(ext)s'), target)
 
   return args
 }
 
 async function execYtDlp(dir, target, options) {
-  return execFileAsync(config.ytDlpPath, buildArgs(dir, target, options), {
-    timeout: DOWNLOAD_TIMEOUT,
-    maxBuffer: 8 * 1024 * 1024,
-    windowsHide: true,
-  })
+  const args = buildArgs(dir, target, options)
+
+  return perfTool('yt-dlp', args, { target, outputDir: dir }, () =>
+    execFileAsync(config.ytDlpPath, args, {
+      timeout: DOWNLOAD_TIMEOUT,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+    }),
+  )
 }
 
 async function runYtDlp(dir, target, options) {
@@ -244,14 +288,10 @@ async function runYtDlp(dir, target, options) {
     if (!canRetry) throw error
 
     // El intento con cookies pudo dejar archivos a medias; se limpian antes
-    // de reintentar sin cookies para no leer un MP3 incompleto.
+    // de reintentar sin cookies para no leer un audio incompleto.
     clearDir(dir)
 
-    try {
-      return await execYtDlp(dir, target, { ...options, withCookies: false })
-    } catch (retryError) {
-      throw retryError
-    }
+    return execYtDlp(dir, target, { ...options, withCookies: false })
   }
 }
 
@@ -299,7 +339,7 @@ export async function fetchYtMusicSong(query) {
     const target = resolveTarget(query)
 
     try {
-      await runYtDlp(dir, target, { downloadAudio: false })
+      await perfStage('metadata y portada', () => runYtDlp(dir, target, { downloadAudio: false }), { target })
     } catch (error) {
       throw codedError('DOWNLOAD_FAILED', `yt-dlp fallo: ${error.message}`)
     }
@@ -351,53 +391,308 @@ function describeYtDlpError(error) {
   return line || 'error desconocido'
 }
 
-function readDownloadedAudio(dir) {
-  const audioName = fs.readdirSync(dir).find((name) => AUDIO_EXTENSIONS.some((ext) => name.endsWith(ext)))
-  if (!audioName) throw codedError('NO_RESULTS', 'No encontre musica en YouTube Music')
+// ---------------------------------------------------------------------------
+// Cache en disco
+// ---------------------------------------------------------------------------
 
-  const audioPath = path.join(dir, audioName)
-  const stat = fs.statSync(audioPath)
+export function cacheKeyFor(url) {
+  return extractYoutubeVideoId(url) || ''
+}
+
+export function configureMusicCache(options = {}) {
+  if (options.dir !== undefined) musicCache.dir = options.dir
+  if (options.ttlMs !== undefined) musicCache.ttlMs = Math.max(0, Number(options.ttlMs) || 0)
+  if (options.maxBytes !== undefined) musicCache.maxBytes = Math.max(0, Number(options.maxBytes) || 0)
+  return { ...musicCache }
+}
+
+function metaPath(id) {
+  return path.join(musicCache.dir, `${id}.json`)
+}
+
+function audioPath(id, ext) {
+  return path.join(musicCache.dir, `${id}.${ext}`)
+}
+
+function readCacheMeta(id) {
+  try {
+    return JSON.parse(fs.readFileSync(metaPath(id), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+export function removeMusicCache(id) {
+  if (!id) return false
+
+  const meta = readCacheMeta(id)
+  let removed = false
+
+  try {
+    fs.rmSync(metaPath(id), { force: true })
+    removed = true
+  } catch {
+  }
+
+  if (meta?.ext) {
+    try {
+      fs.rmSync(audioPath(id, meta.ext), { force: true })
+    } catch {
+    }
+  }
+
+  return removed
+}
+
+export function removeMusicCacheIfExpired(id, { now = Date.now() } = {}) {
+  const meta = readCacheMeta(id)
+  if (!meta || Number(meta.expiresAt) > now) return false
+
+  removeMusicCache(id)
+  return true
+}
+
+export function readMusicCache(id, { now = Date.now() } = {}) {
+  if (!id) return null
+
+  const meta = readCacheMeta(id)
+  if (!meta?.ext) return null
+
+  if (Number(meta.expiresAt) <= now) {
+    removeMusicCache(id)
+    return null
+  }
+
+  try {
+    const audio = fs.readFileSync(audioPath(id, meta.ext))
+    if (!audio.length) {
+      removeMusicCache(id)
+      return null
+    }
+    return { audio, ext: meta.ext }
+  } catch {
+    removeMusicCache(id)
+    return null
+  }
+}
+
+export function writeMusicCache(id, { audio, ext = 'mp3', ttlMs = musicCache.ttlMs, now = Date.now() } = {}) {
+  if (!id || !audio?.length) return null
+
+  fs.mkdirSync(musicCache.dir, { recursive: true })
+  const cleanExt = String(ext || 'mp3').replace(/^\./, '')
+  const expiresAt = now + Math.max(0, Number(ttlMs) || 0)
+
+  fs.writeFileSync(audioPath(id, cleanExt), audio)
+  fs.writeFileSync(metaPath(id), JSON.stringify({ ext: cleanExt, bytes: audio.length, expiresAt }))
+  sweepMusicCache({ now })
+
+  return { ext: cleanExt, expiresAt }
+}
+
+export function touchMusicCache(id, { ttlMs = musicCache.ttlMs, now = Date.now() } = {}) {
+  const meta = readCacheMeta(id)
+  if (!meta?.ext) return null
+
+  const expiresAt = Math.max(Number(meta.expiresAt) || 0, now + Math.max(0, Number(ttlMs) || 0))
+  fs.writeFileSync(metaPath(id), JSON.stringify({ ...meta, expiresAt }))
+  return expiresAt
+}
+
+export function sweepMusicCache({ now = Date.now(), maxBytes = musicCache.maxBytes } = {}) {
+  let names
+  try {
+    names = fs.readdirSync(musicCache.dir)
+  } catch {
+    return 0
+  }
+
+  let removed = 0
+  const alive = []
+
+  for (const name of names.filter((entry) => entry.endsWith('.json'))) {
+    const id = name.slice(0, -'.json'.length)
+    const meta = readCacheMeta(id)
+
+    if (!meta?.ext || Number(meta.expiresAt) <= now) {
+      removeMusicCache(id)
+      removed += 1
+      continue
+    }
+
+    let bytes = 0
+    try {
+      bytes = fs.statSync(audioPath(id, meta.ext)).size
+    } catch {
+    }
+
+    alive.push({ id, bytes, expiresAt: Number(meta.expiresAt) || 0 })
+  }
+
+  let total = alive.reduce((sum, entry) => sum + entry.bytes, 0)
+  alive.sort((a, b) => a.expiresAt - b.expiresAt)
+
+  for (const entry of alive) {
+    if (total <= maxBytes) break
+    removeMusicCache(entry.id)
+    total -= entry.bytes
+    removed += 1
+  }
+
+  return removed
+}
+
+function scheduleCacheExpiry(id, ttlMs) {
+  const timer = setTimeout(() => removeMusicCacheIfExpired(id), Math.max(0, ttlMs))
+  timer.unref?.()
+}
+
+// ---------------------------------------------------------------------------
+// Descarga y preparacion del audio
+// ---------------------------------------------------------------------------
+
+export function audioPlanFor(extension) {
+  const ext = String(extension || '').toLowerCase()
+
+  // Opus dentro de webm/ogg se remuxea a ogg con -c:a copy (sin reencodear).
+  if (ext === '.webm' || ext === '.opus' || ext === '.ogg') return { action: 'remux', ext: '.ogg' }
+  // m4a/mp3 ya los reproduce WhatsApp: se envian tal cual.
+  return { action: 'keep', ext }
+}
+
+async function remuxToOgg(input, output) {
+  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-vn', '-c:a', 'copy', output]
+
+  return perfTool('ffmpeg', args, { outputPath: output }, () =>
+    execFileAsync(config.ffmpegPath, args, {
+      timeout: 60000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+    }),
+  )
+}
+
+function findDownloadedFile(dir) {
+  const name = fs
+    .readdirSync(dir)
+    .find((entry) => AUDIO_EXTENSIONS.some((ext) => entry.toLowerCase().endsWith(ext)))
+
+  return name ? path.join(dir, name) : null
+}
+
+async function prepareAudio(dir) {
+  const input = findDownloadedFile(dir)
+  if (!input) throw codedError('NO_RESULTS', 'No encontre musica en YouTube Music')
+
+  const plan = audioPlanFor(path.extname(input))
+  if (plan.action !== 'remux') return input
+
+  const output = path.join(dir, `${path.basename(input, path.extname(input))}${plan.ext}`)
+
+  try {
+    return await perfStage('remux a opus', () => remuxToOgg(input, output).then(() => output))
+  } catch (error) {
+    console.log(`[WARN] .yt no pudo remuxear a opus (${error.message}); envio el original.`)
+    return input
+  }
+}
+
+function readPreparedAudio(filePath) {
+  const stat = fs.statSync(filePath)
 
   if (stat.size === 0) throw new Error('El audio descargado esta vacio')
   if (stat.size > MAX_AUDIO_BYTES) throw codedError('TOO_LARGE', 'La cancion es demasiado grande')
 
-  return fs.readFileSync(audioPath)
+  return fs.readFileSync(filePath)
 }
 
-// Paso 2: descarga el MP3 ya elegido, usando el link exacto del video.
-export async function downloadYtMusicAudio(url) {
-  const attempts = buildAudioAttempts(url)
-  if (attempts.length === 0) throw codedError('NO_RESULTS', 'No hay una cancion valida para descargar')
+// Con la duracion de la vista previa se evita bajar una mezcla que no va a
+// entrar en el limite. Se usa el bitrate maximo esperado del selector.
+export function exceedsMaxDuration(duration, maxBytes = MAX_AUDIO_BYTES) {
+  const seconds = Number(duration) || 0
+  if (seconds <= 0) return false
 
-  const failures = []
+  return seconds * (ESTIMATED_MAX_ABR / 8) > maxBytes
+}
 
-  for (const [index, attempt] of attempts.entries()) {
-    const dir = tempDir()
+const inFlight = new Map()
 
-    try {
-      await runYtDlp(dir, attempt.target, { downloadAudio: true, fragments: attempt.fragments })
-      return { audio: readDownloadedAudio(dir) }
-    } catch (error) {
-      // Si el audio ya se bajo pero pesa demasiado, ningun otro intento lo hara
-      // mas pequeño: se corta de inmediato.
-      if (error.code === 'TOO_LARGE') throw error
+// Paso 2: descarga el audio elegido y lo deja listo para enviar.
+// Reutiliza la cache si el mismo video ya se bajo hace poco.
+export async function downloadYtMusicAudio(url, { ttlMs = musicCache.ttlMs, duration = 0 } = {}) {
+  const id = cacheKeyFor(url)
 
-      const reason = describeYtDlpError(error)
-      failures.push(reason)
-      console.log(
-        `[WARN] .yt intento ${index + 1}/${attempts.length} fallo (${attempt.target}): ${reason}`,
-      )
-    } finally {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true })
-      } catch {
-      }
-    }
+  const cached = readMusicCache(id)
+  if (cached) {
+    console.log(`[YT] cache hit ${id} (${cached.ext}, ${Math.round(cached.audio.length / 1024)} KB)`)
+    return { audio: cached.audio }
   }
 
-  const error = codedError('DOWNLOAD_FAILED', `yt-dlp fallo: ${failures[failures.length - 1]}`)
-  error.attempts = failures
-  throw error
+  if (exceedsMaxDuration(duration)) throw codedError('TOO_LARGE', 'La cancion es demasiado grande')
+
+  if (id && inFlight.has(id)) return inFlight.get(id)
+
+  const task = (async () => {
+    const attempts = buildAudioAttempts(url)
+    if (attempts.length === 0) throw codedError('NO_RESULTS', 'No hay una cancion valida para descargar')
+
+    const failures = []
+
+    for (const [index, attempt] of attempts.entries()) {
+      const dir = tempDir()
+
+      try {
+        await perfStage(
+          'descarga de audio',
+          () => runYtDlp(dir, attempt.target, { downloadAudio: true, fragments: attempt.fragments }),
+          { intento: index + 1, target: attempt.target },
+        )
+
+        const prepared = await prepareAudio(dir)
+        const audio = readPreparedAudio(prepared)
+        const ext = path.extname(prepared).slice(1) || 'mp3'
+
+        if (id) {
+          writeMusicCache(id, { audio, ext, ttlMs })
+          scheduleCacheExpiry(id, ttlMs)
+        }
+
+        return { audio }
+      } catch (error) {
+        // Si el audio ya se bajo pero pesa demasiado, ningun otro intento lo
+        // hara mas pequeño: se corta de inmediato.
+        if (error.code === 'TOO_LARGE') throw error
+
+        // --max-filesize aborta antes de bajar la mezcla completa.
+        if (MAX_FILESIZE_ERROR.test(String(error.message || ''))) {
+          throw codedError('TOO_LARGE', 'La cancion es demasiado grande')
+        }
+
+        const reason = describeYtDlpError(error)
+        failures.push(reason)
+        console.log(
+          `[WARN] .yt intento ${index + 1}/${attempts.length} fallo (${attempt.target}): ${reason}`,
+        )
+      } finally {
+        try {
+          fs.rmSync(dir, { recursive: true, force: true })
+        } catch {
+        }
+      }
+    }
+
+    const error = codedError('DOWNLOAD_FAILED', `yt-dlp fallo: ${failures[failures.length - 1]}`)
+    error.attempts = failures
+    throw error
+  })()
+
+  if (id) inFlight.set(id, task)
+
+  try {
+    return await task
+  } finally {
+    if (id) inFlight.delete(id)
+  }
 }
 
 // Compatibilidad: busca y descarga en un solo paso (el comando .yt usa las dos funciones por separado).
