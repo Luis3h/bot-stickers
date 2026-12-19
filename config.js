@@ -156,9 +156,25 @@ export default {
   },
 
   // Maximo de trabajos SIMULTANEOS en todo el bot (no por chat).
+  // En equipos modestos (Ryzen 3, sin GPU) los comandos pesados van de a uno:
+  // varios ffmpeg a la vez saturan la CPU y Baileys pierde el keep alive.
   concurrency: {
-    heavy: 3,
+    heavy: 1,
     light: 4,
+  },
+
+  // Descarga de multimedia de WhatsApp (.fotoaudio y similares).
+  media: {
+    download: {
+      timeoutMs: 45000,
+      retries: 2,
+      retryDelayMs: 1200,
+    },
+  },
+
+  // Si el socket se cerró, cuanto esperar la reconexión antes de rendirse.
+  connection: {
+    waitForReconnectMs: 60000,
   },
 
   ai: {

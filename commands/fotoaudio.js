@@ -1,5 +1,11 @@
-import { downloadMedia, getQuotedMessage, resolveMedia } from '../utils/media.js'
+import { socketIsOpen } from '../utils/connection.js'
 import { buildPhotoAudioVideo } from '../utils/ffmpeg.js'
+import {
+  describeErrorCause,
+  downloadMedia,
+  getQuotedMessage,
+  resolveMedia,
+} from '../utils/media.js'
 
 function isAudio(message) {
   return Boolean(message?.audioMessage)
@@ -33,11 +39,13 @@ export default {
     let audio
     try {
       ;[image, audio] = await Promise.all([
-        downloadMedia(media.target),
-        downloadMedia(quoted),
+        downloadMedia(media.target, { label: 'foto de .fotoaudio' }),
+        downloadMedia(quoted, { label: 'audio de .fotoaudio' }),
       ])
     } catch (error) {
-      console.log(`[ERROR] No pude descargar la foto o el audio para .fotoaudio: ${error.message}`)
+      console.log(
+        `[ERROR] No pude descargar la foto o el audio para .fotoaudio: ${error.message}${describeErrorCause(error)}`,
+      )
       await ctx.reply('No pude descargar la foto o el audio. Intenta de nuevo.')
       return
     }
@@ -56,7 +64,7 @@ export default {
         return
       }
 
-      console.log(`[ERROR] No pude crear el video .fotoaudio: ${error.message}`)
+      console.log(`[ERROR] No pude crear el video .fotoaudio: ${error.message}${describeErrorCause(error)}`)
       await ctx.reply('No pude crear el video con la foto y el audio. Intenta de nuevo.')
       return
     }
@@ -64,7 +72,9 @@ export default {
     try {
       await ctx.send({ video: video.buffer, mimetype: 'video/mp4' })
     } catch (error) {
-      console.log(`[ERROR] No pude enviar el video .fotoaudio: ${error.message}`)
+      console.log(`[ERROR] No pude enviar el video .fotoaudio: ${error.message}${describeErrorCause(error)}`)
+      // Si la conexión sigue caída, responder solo alargaría la espera.
+      if (error.code === 'SOCKET_CLOSED' || !socketIsOpen()) return
       await ctx.reply('No pude enviar el video. Intenta de nuevo.')
     }
   },

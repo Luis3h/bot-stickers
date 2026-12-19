@@ -3,6 +3,7 @@ import {
   getContentType,
   normalizeMessageContent,
 } from '@whiskeysockets/baileys'
+import config from '../config.js'
 
 function contentOf(rawMessage) {
   return normalizeMessageContent(rawMessage) || rawMessage
@@ -150,12 +151,67 @@ export function resolveExtractableMedia(rawMessage) {
   return null
 }
 
-export async function downloadMedia(target) {
-  const buffer = await downloadMediaMessage(target, 'buffer', {})
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
-  if (!buffer || buffer.length === 0) {
-    throw new Error('El archivo descargado esta vacio')
+// Detalle de la causa real (undici/dns/tls): "fetch failed" solo no dice nada.
+export function describeErrorCause(error) {
+  const cause = error?.cause
+  if (!cause) return ''
+
+  const code = cause.code ? ` ${cause.code}` : ''
+  const message = cause.message ? `: ${cause.message}` : ''
+  return ` (causa:${code}${message})`
+}
+
+export async function withRetries(task, { retries = 2, retryDelayMs = 1200, label = 'descarga' } = {}) {
+  const attempts = Math.max(1, Math.trunc(retries) + 1)
+  let lastError
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await task(attempt)
+    } catch (error) {
+      lastError = error
+      console.log(
+        `[WARN] ${label} falló (intento ${attempt}/${attempts}): ${error.message}${describeErrorCause(error)}`,
+      )
+      if (attempt < attempts) await wait(Math.max(0, retryDelayMs) * attempt)
+    }
   }
 
-  return buffer
+  throw lastError
+}
+
+// Descarga multimedia de WhatsApp con timeout y reintentos. `options.downloader`
+// existe para las pruebas: en producción siempre es downloadMediaMessage.
+export async function downloadMedia(target, options = {}) {
+  const settings = {
+    timeoutMs: 45000,
+    retries: 2,
+    retryDelayMs: 1200,
+    ...(config.media?.download || {}),
+    ...options,
+  }
+  const downloader = settings.downloader || downloadMediaMessage
+
+  return withRetries(
+    async () => {
+      const buffer = await downloader(target, 'buffer', {
+        signal: AbortSignal.timeout(settings.timeoutMs),
+      })
+
+      if (!buffer || buffer.length === 0) {
+        throw new Error('El archivo descargado esta vacío')
+      }
+
+      return buffer
+    },
+    {
+      retries: settings.retries,
+      retryDelayMs: settings.retryDelayMs,
+      label: settings.label || 'descarga de media',
+    },
+  )
 }

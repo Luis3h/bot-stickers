@@ -368,6 +368,7 @@ Incluye la extension de `.ss` para foto + audio.
 - [x] Fase 13 - Texto a voz `.tts` (implementada; pendiente prueba del usuario)
 - [x] Corrección 17 - Sticker animado desde enlace (implementada; pendiente prueba del usuario)
 - [x] Corrección 18 - No confundir charla con stickers guardados (implementada; pendiente prueba del usuario)
+- [ ] Mejoras registradas para futuras sesiones: ver `docs/MEJORAS-PENDIENTES.md` (supervisión del proceso, dependencias al arranque, portabilidad, anti-baneo, resiliencia e higiene del proyecto).
 
 ## 11. Fase 8 - Moderación por IA y bienvenida
 

@@ -14,6 +14,7 @@ import { isMp3MediaMessage, takePendingMp3 } from './commands/mp3.js'
 import { canRespond } from './utils/access.js'
 import { detectAiTrigger } from './utils/ai.js'
 import { handleMessage, invokeCommand } from './utils/commands.js'
+import { setCurrentSocket } from './utils/connection.js'
 import { closeDb, initDb } from './utils/db.js'
 import { checkDependencies } from './utils/deps.js'
 import { handleParticipantsUpdate } from './utils/groups.js'
@@ -233,6 +234,7 @@ async function start() {
         // ni programar otra reconexion encima de la que ya existe.
         if (connection === 'close' && sock === currentSock) {
           currentSock = null
+          setCurrentSocket(null)
           setConnection(false)
           const statusCode = lastDisconnect?.error?.output?.statusCode
 
@@ -303,6 +305,7 @@ async function start() {
   })
 
   currentSock = sock
+  setCurrentSocket(sock)
 
   return sock
 }

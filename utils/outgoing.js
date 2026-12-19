@@ -1,4 +1,5 @@
 import { mirrorContent, withChannelTag, isStickerCommand } from './channel-label.js'
+import { socketIsOpen, waitForOpenSocket } from './connection.js'
 import { rememberMessage } from './message-store.js'
 
 const TTL = 5 * 60 * 1000
@@ -27,17 +28,27 @@ export function isOwnSent(message) {
   return Boolean(message?.key?.id && sent.has(message.key.id))
 }
 
+// Si el socket se cerró, espera la reconexión en vez de fallar al instante.
+// El socket viejo no revive: waitForOpenSocket devuelve el que index.js registre.
+async function resolveSocket(sock) {
+  if (socketIsOpen(sock)) return sock
+
+  console.log('[WARN] El socket de WhatsApp está cerrado; espero la reconexión...')
+  return waitForOpenSocket()
+}
+
 export async function sendTracked(sock, jid, content, options = {}) {
   const { command, ...sendOptions } = options || {}
+  const target = await resolveSocket(sock)
   const tagged = withChannelTag(content, command)
-  const message = await sock.sendMessage(jid, tagged, sendOptions)
+  const message = await target.sendMessage(jid, tagged, sendOptions)
   rememberSent(message)
 
   // Los comandos de stickers copian al canal con su propio camino (asi el
   // sticker con sonido conserva el audio). El resto solo copia si el panel lo
   // activa para ese comando; por defecto no.
   if (command && !isStickerCommand(command)) {
-    void mirrorContent(sock, tagged, command, jid)
+    void mirrorContent(target, tagged, command, jid)
   }
 
   return message
