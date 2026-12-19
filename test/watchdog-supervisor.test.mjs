@@ -83,12 +83,37 @@ function stopWatchdog(child) {
   }
 }
 
+function waitExit(child, timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true)
+  return Promise.race([
+    new Promise((resolve) => child.once('exit', () => resolve(true))),
+    new Promise((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+  ])
+}
+
+// En Linux el supervisor tarda un instante en cerrar su bot y soltar los
+// archivos: hay que esperar su salida antes de borrar el directorio.
+async function stopWatchdogAndWait(child) {
+  stopWatchdog(child)
+  if (!child) return
+  if (await waitExit(child, 5000)) return
+
+  try {
+    process.kill(child.pid, 'SIGKILL')
+  } catch {}
+  await waitExit(child, 2000)
+}
+
+function removeTemp(dir) {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+}
+
 test('relanza el bot cuando lo matan a la fuerza', async (t) => {
   const dir = makeTemp()
   const child = startWatchdog(dir)
-  t.after(() => {
-    stopWatchdog(child)
-    fs.rmSync(dir, { recursive: true, force: true })
+  t.after(async () => {
+    await stopWatchdogAndWait(child)
+    removeTemp(dir)
   })
 
   await waitFor(() => readPids(dir).length >= 1, 'primer arranque')
@@ -100,9 +125,9 @@ test('relanza el bot cuando lo matan a la fuerza', async (t) => {
 test('relanza el bot cuando deja de latir', async (t) => {
   const dir = makeTemp()
   const child = startWatchdog(dir, { hang: true })
-  t.after(() => {
-    stopWatchdog(child)
-    fs.rmSync(dir, { recursive: true, force: true })
+  t.after(async () => {
+    await stopWatchdogAndWait(child)
+    removeTemp(dir)
   })
 
   await waitFor(() => readPids(dir).length >= 1, 'primer arranque')
@@ -114,9 +139,9 @@ test('funciona con rutas que tienen espacios', async (t) => {
   const dir = path.join(base, 'con espacio')
   fs.mkdirSync(dir)
   const child = startWatchdog(dir)
-  t.after(() => {
-    stopWatchdog(child)
-    fs.rmSync(base, { recursive: true, force: true })
+  t.after(async () => {
+    await stopWatchdogAndWait(child)
+    removeTemp(base)
   })
 
   await waitFor(() => readPids(dir).length >= 1, 'primer arranque con espacios')
@@ -148,9 +173,9 @@ process.exit(1)
     ],
     { cwd: root, stdio: 'ignore' },
   )
-  t.after(() => {
-    stopWatchdog(child)
-    fs.rmSync(dir, { recursive: true, force: true })
+  t.after(async () => {
+    await stopWatchdogAndWait(child)
+    removeTemp(dir)
   })
 
   await waitFor(() => readPids(dir).length >= 2, 'dos intentos')
@@ -191,9 +216,9 @@ test(
         env: { ...process.env, ComSpec: path.join(dir, 'cmd-inexistente.exe') },
       },
     )
-    t.after(() => {
-      stopWatchdog(child)
-      fs.rmSync(dir, { recursive: true, force: true })
+    t.after(async () => {
+      await stopWatchdogAndWait(child)
+      removeTemp(dir)
     })
 
     await waitFor(
