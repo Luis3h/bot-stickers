@@ -6,6 +6,7 @@ import opentype from 'opentype.js'
 import sharp from 'sharp'
 import { Exif } from 'wa-sticker-formatter'
 import config from '../config.js'
+import { BUNDLED_FONT } from '../utils/platform.js'
 import { createStickerMedia } from '../utils/stickers.js'
 import { sendBotSticker } from '../utils/channel.js'
 import { extractText, getMentionedJids, getQuotedMessage } from '../utils/media.js'
@@ -31,7 +32,7 @@ const FONT_WEIGHT = '500'
 // depende de que el sistema tenga instalada la misma fuente que se midio.
 let fontFaceCache = { file: '', css: '' }
 
-function fontFaceCss(fontFile = config.write.fontFile) {
+function fontFaceCss(fontFile = cachedFontFile || config.write.fontFile) {
   if (fontFaceCache.file === fontFile) return fontFaceCache.css
 
   let css = ''
@@ -144,13 +145,49 @@ export const WRITE_HELP_TEXT = [
 ].join('\n')
 
 let cachedFont = null
+let cachedFontFile = ''
+
+function toArrayBuffer(data) {
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+}
+
+// opentype.js 2.0.0 falla al aplicar el GSUB de algunas fuentes del sistema
+// justo al medir texto; medir una palabra corta detecta esa incompatibilidad.
+function probeFont(font) {
+  font.getAdvanceWidth('hola', 10)
+}
+
+// Devuelve la primera fuente que se pueda leer, parsear y medir.
+export function pickUsableFont(
+  candidates,
+  { read = fs.readFileSync, parse = opentype.parse, probe = probeFont } = {},
+) {
+  const seen = new Set()
+
+  for (const file of candidates) {
+    if (!file || seen.has(file)) continue
+    seen.add(file)
+
+    try {
+      const font = parse(toArrayBuffer(read(file)))
+      probe(font)
+      return { font, file }
+    } catch {
+      // Fuente ilegible o incompatible: se prueba la siguiente.
+    }
+  }
+
+  return null
+}
 
 export function loadFont() {
   if (cachedFont) return cachedFont
 
-  const data = fs.readFileSync(config.write.fontFile)
-  const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
-  cachedFont = opentype.parse(buffer)
+  const picked = pickUsableFont([config.write.fontFile, BUNDLED_FONT])
+  if (!picked) throw new Error('no hay ninguna fuente usable')
+
+  cachedFont = picked.font
+  cachedFontFile = picked.file
   return cachedFont
 }
 

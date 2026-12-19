@@ -14,6 +14,7 @@ import writeCommand, {
   loadFont,
   measure,
   parseWriteArgs,
+  pickUsableFont,
   renderBratPng,
   stylizeText,
   xmlEscape,
@@ -166,6 +167,35 @@ test('xmlEscape escapa los caracteres especiales de XML', () => {
 test('stylizeText respeta mayúsculas y minúsculas', () => {
   assert.equal(stylizeText('Hola Mundo'), 'Hola Mundo')
   assert.equal(stylizeText('pico 😂'), 'pico 😂')
+})
+
+test('pickUsableFont salta una fuente que opentype.js no puede medir', () => {
+  const calls = []
+  const result = pickUsableFont(['sistema.ttf', 'reserva.ttf'], {
+    read: (file) => Buffer.from(file),
+    parse: (buffer) => ({ name: Buffer.from(buffer).toString('utf8') }),
+    probe: (font) => {
+      calls.push(font.name)
+      if (font.name === 'sistema.ttf') throw new Error('substitutionType : 62 lookupType: 6')
+    },
+  })
+  assert.deepEqual(calls, ['sistema.ttf', 'reserva.ttf'])
+  assert.equal(result.file, 'reserva.ttf')
+  assert.equal(result.font.name, 'reserva.ttf')
+})
+
+test('pickUsableFont salta archivos ilegibles y devuelve null si ninguna sirve', () => {
+  const result = pickUsableFont(['rota.ttf', 'incompatible.ttf'], {
+    read: (file) => {
+      if (file === 'rota.ttf') throw new Error('ENOENT')
+      return Buffer.from(file)
+    },
+    parse: (buffer) => ({ name: buffer.toString('utf8') }),
+    probe: () => {
+      throw new Error('boom')
+    },
+  })
+  assert.equal(result, null)
 })
 
 test('buildBratSvg incrusta la fuente resuelta para no depender del sistema', { skip: fontSkip }, () => {
