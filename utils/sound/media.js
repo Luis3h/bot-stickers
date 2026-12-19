@@ -166,6 +166,47 @@ export async function extractFrame(inputPath, start, dir, size = STATIC_FRAME_SI
 
   return fs.readFileSync(outputPath)
 }
+// Argumentos del audio del sound sticker. El recorte se hace tambien en el
+// filtro (atrim + asetpts + aresample) y no solo con -ss/-t: asi el audio
+// siempre empieza en 0 y dura exactamente lo pedido, aunque el contenedor de
+// origen tenga un inicio distinto o el rango caiga a mitad de un paquete.
+export function audioEncodeArgs({
+  inputPath,
+  outputPath,
+  duration,
+  bitrate,
+  start = 0,
+  sampleRate = 24000,
+}) {
+  const seconds = Math.max(0.1, Math.round((Number(duration) || 0) * 1000) / 1000)
+  const seek = Number(start) > 0 ? ['-ss', String(start)] : []
+  const filter = [
+    'asetpts=PTS-STARTPTS',
+    'aresample=async=1:first_pts=0',
+    // Si la fuente se acaba antes que el rango, se rellena con silencio: el
+    // audio del sticker debe durar lo mismo que el video.
+    'apad',
+    `atrim=duration=${seconds}`,
+  ].join(',')
+
+  return [
+    '-v', 'error', '-y',
+    ...seek,
+    '-i', inputPath,
+    '-map', '0:a:0',
+    '-vn', '-sn', '-dn',
+    '-af', filter,
+    '-c:a', 'libopus',
+    '-b:a', `${bitrate}k`,
+    '-vbr', 'constrained',
+    '-ar', String(sampleRate),
+    '-ac', '1',
+    '-t', String(seconds),
+    '-f', 'ogg',
+    outputPath,
+  ]
+}
+
 export async function encodeAudio(
   inputPath,
   duration,
@@ -176,7 +217,6 @@ export async function encodeAudio(
 ) {
   let lastSize = 0
   let attempt = 0
-  const seek = start > 0 ? ['-ss', String(start)] : []
   const codec = 'libopus'
   const sampleRate = AUDIO_SAMPLE_RATES[codec] || 24000
 
@@ -184,41 +224,16 @@ export async function encodeAudio(
     attempt += 1
     const outputPath = path.join(dir, `audio-${bitrate}.ogg`)
 
-    await runFfmpeg([
-      '-v',
-      'error',
-      '-y',
-      ...seek,
-      '-i',
-      inputPath,
-      '-map',
-      '0:a:0',
-      '-vn',
-      '-sn',
-      '-dn',
-      '-c:a',
-      codec,
-      '-b:a',
-      `${bitrate}k`,
-      // VBR constrained respeta el bitrate pedido: con VBR normal un clip de
-      // 60 s a 29k podia pesar 314 KB y obligaba a bajar hasta 16k.
-      '-vbr',
-      'constrained',
-      '-ar',
-      String(sampleRate),
-      '-ac',
-      '1',
-      '-t',
-      String(duration),
-      '-f',
-      'ogg',
-      outputPath,
-    ], Math.ceil(Math.max(120000, duration * 4000)), {
-      attempt,
-      outputPath,
-      bitrate,
-      duration,
-    })
+    await runFfmpeg(
+      audioEncodeArgs({ inputPath, outputPath, duration, bitrate, start, sampleRate }),
+      Math.ceil(Math.max(120000, duration * 4000)),
+      {
+        attempt,
+        outputPath,
+        bitrate,
+        duration,
+      },
+    )
 
     lastSize = await perfStage('audio.stat', () => fs.statSync(outputPath).size)
 
@@ -228,6 +243,7 @@ export async function encodeAudio(
       return {
         buffer: await perfStage('audio.read', () => fs.readFileSync(outputPath)),
         seconds: Math.max(1, Math.round(seconds)),
+        duration: seconds,
         kbps: bitrate,
       }
     }

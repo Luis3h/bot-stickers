@@ -22,6 +22,19 @@ test('parseLeadingWindow: rango con espacio, guion o dos puntos', () => {
   })
 })
 
+test('parseLeadingWindow: dos marcas de reloj son inicio y fin, no un rango 0-0', () => {
+  assert.deepEqual(parseLeadingWindow('0:00 0:21'), { start: 0, end: 21, rest: '' })
+  assert.deepEqual(parseLeadingWindow('0:00-0:21'), { start: 0, end: 21, rest: '' })
+  assert.deepEqual(parseLeadingWindow('0:00 hasta 0:21'), { start: 0, end: 21, rest: '' })
+  assert.deepEqual(parseLeadingWindow('1:59 2:30 mi sticker'), {
+    start: 119,
+    end: 150,
+    rest: 'mi sticker',
+  })
+  // Una sola marca sigue siendo un rango de segundos (documentado en .ss).
+  assert.deepEqual(parseLeadingWindow('10:20'), { start: 10, end: 20, rest: '' })
+})
+
 test('parseLeadingWindow: decimales y sin rango', () => {
   assert.deepEqual(parseLeadingWindow('7,5 12.25'), { start: 7.5, end: 12.25, rest: '' })
   assert.equal(parseLeadingWindow('nombre sin numeros'), null)

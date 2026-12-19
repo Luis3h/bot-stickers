@@ -140,24 +140,28 @@ async function buildSoundStickerRun(video, options = {}) {
       )
     }
 
-    // Si el video repite un tramo, se codifica solo la intro + un ciclo. El
-    // sticker se repite en WhatsApp mientras el audio sigue completo.
+    // Si el video repite un tramo, se codifica solo la intro + un ciclo y el
+    // audio se limita a esa animacion. Con un rango explicito no se busca
+    // bucle: el tramo pedido manda y audio y video cubren lo mismo.
+    const explicitRange = options.start != null || options.end != null
     const { loop, almostStatic } = await perfStage('loop.detect', () =>
-      detectLoop(inputPath, clip),
+      detectLoop(inputPath, clip, { searchLoop: !explicitRange }),
     )
     const videoDuration = loopVideoDuration(loop, clip.duration)
-    // En un sub-clip el video empieza en el ciclo repetido, pero el audio se
-    // codifica completo desde el inicio del tramo pedido.
+    // En un sub-clip el video empieza en el ciclo repetido; audio y video
+    // arrancan en el inicio del tramo pedido.
     const videoStart = start + (loop?.videoStart || 0)
     // Un video casi estatico es, en la practica, una foto: el audio puede usar
     // todo el presupuesto del sticker estatico (~950 KB) en vez del 25% del
     // animado, y se conservan varios minutos en vez de recortar a ~2 min.
     const staticPlan = almostStatic ? almostStaticPlan(clip.duration) : null
-    let audioDuration = clip.duration
+    // El audio nunca dura mas que la animacion: WhatsApp reproduce el sticker
+    // completo, no un audio largo sobre un video corto.
+    let audioDuration = Math.min(clip.duration, videoDuration)
 
     if (loop) {
       console.log(
-        `[SS] bucle detectado: ${loop.loopSeconds.toFixed(2)}s x${loop.cycles.toFixed(1)}; video ${clip.duration.toFixed(2)}s -> ${videoDuration.toFixed(2)}s (audio completo ${audioDuration.toFixed(2)}s)`,
+        `[SS] bucle detectado: ${loop.loopSeconds.toFixed(2)}s x${loop.cycles.toFixed(1)}; video ${clip.duration.toFixed(2)}s -> ${videoDuration.toFixed(2)}s (audio ${audioDuration.toFixed(2)}s)`,
       )
     }
 
@@ -172,10 +176,9 @@ async function buildSoundStickerRun(video, options = {}) {
     // El audio se codifica primero: su peso se descuenta del limite antes de
     // comprimir el video, asi el bucle de compresion sabe exactamente cuanto
     // puede gastar y sube resolucion/FPS en vez de quedarse en el piso.
-    // Se conserva completo: que el video sea mas corto no lo toca.
     const audioBudget = staticPlan ? staticPlan.audioBudget : AUDIO_BUDGET_BYTES
     const audioMinKbps = staticPlan ? staticPlan.audioMinKbps : 12
-    const encoded = info.hasAudio
+    let encoded = info.hasAudio
       ? await perfStage('audio.encode', () =>
         encodeAudio(
           inputPath,
@@ -272,6 +275,24 @@ async function buildSoundStickerRun(video, options = {}) {
     // realmente congelado). Cualquier otro resultado sin animacion es un fallo.
     if (!staticPlan && webpFrameCount(webp.sticker) <= 1) {
       throw codedError('WEBP_STATIC', 'El sticker quedo estatico; no se envia')
+    }
+
+    // El ajuste del video pudo recortarlo mas que la animacion prevista (por
+    // peso): el audio se recodifica para no quedar mas largo que el sticker.
+    if (!staticPlan && encoded && fit.duration + 0.05 < encoded.duration) {
+      console.log(
+        `[SS] el video quedo en ${fit.duration.toFixed(2)}s; recorto el audio de ${encoded.duration.toFixed(2)}s para que coincida`,
+      )
+      encoded = await perfStage('audio.retrim', () =>
+        encodeAudio(
+          inputPath,
+          fit.duration,
+          dir,
+          audioBitrateAttempts(fit.duration, audioBudget, audioMinKbps),
+          start,
+          audioBudget,
+        ),
+      )
     }
 
     if (encoded && audioDuration - encoded.seconds > 1) {

@@ -34,6 +34,12 @@ test('la mencion @pixelbot sigue disparando la IA', () => {
   assert.equal(trigger?.viaMention, true)
 })
 
+test('la mencion escrita con espacio (@Pixel bot) tambien dispara la IA', () => {
+  const trigger = detectAiTrigger(sock, textMessage('@Pixel bot hola'), '@Pixel bot hola')
+  assert.equal(trigger?.question, 'hola')
+  assert.equal(trigger?.viaMention, true)
+})
+
 test('responder citando un mensaje del bot dispara la IA sin mencion', () => {
   const msg = textMessage('y eso?', { participant: BOT, stanzaId: 'abc' })
   const trigger = detectAiTrigger(sock, msg, 'y eso?')

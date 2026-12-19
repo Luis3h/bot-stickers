@@ -5,6 +5,9 @@ const NUMBER = String.raw`\d+(?:[.,]\d+)?`
 const UNIT = String.raw`(?:segundos?|segs?|s)?`
 // "10-20", "10:20", "10 a 20", "10 al 20", "10 hasta 20" o simplemente "10 20".
 const SEPARATOR = String.raw`(?:\s*(?:-|–|—|:)\s*|\s+(?:a|al|hasta)\s+|\s+)`
+// Marca de reloj m:ss o h:mm:ss y el separador entre dos de ellas.
+const CLOCK = String.raw`\d{1,2}:\d{2}(?::\d{2})?`
+const CLOCK_SEPARATOR = String.raw`(?:\s*(?:-|–|—|:)\s*|\s+(?:a|al|hasta)\s+|\s+)`
 
 function secondsOf(value) {
   const number = Number(String(value).replace(',', '.'))
@@ -79,6 +82,19 @@ function expandClocks(text) {
 export function parseLeadingWindow(raw) {
   const text = String(raw || '').trim()
   if (!text) return null
+
+  // Dos marcas de reloj seguidas ("0:00 0:21", "1:59-2:30") son inicio y fin.
+  // Sin esto, "0:00 0:21" se leia como el rango 0-0 y el 0:21 quedaba de nombre.
+  const clocks = text.match(
+    new RegExp(`^(${CLOCK})\\s*(?:${CLOCK_SEPARATOR})?(${CLOCK})(?=\\s|$)`, 'i'),
+  )
+  if (clocks) {
+    const start = clockSeconds(clocks[1])
+    const end = clockSeconds(clocks[2])
+    if (start != null && end != null && end > start) {
+      return { start, end, rest: stripUsed(text, clocks[0]) }
+    }
+  }
 
   const range = text.match(
     new RegExp(`^(${NUMBER})\\s*${UNIT}${SEPARATOR}(${NUMBER})\\s*${UNIT}(?=\\s|$)`, 'i'),

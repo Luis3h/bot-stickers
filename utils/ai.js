@@ -66,8 +66,14 @@ function triggerNames() {
   return names.map((name) => String(name).replace(/^@/, '').trim()).filter(Boolean)
 }
 
+function triggerPattern(name) {
+  // El nombre puede escribirse con espacio ("@Pixel bot"): cada letra acepta
+  // espacios opcionales entre medio.
+  return [...String(name)].map((char) => escapeRegex(char)).join('\\s*')
+}
+
 function hasTriggerName(text, names) {
-  return names.some((name) => new RegExp(`(^|\\s)@${escapeRegex(name)}(?=$|[\\s.,!?;:])`, 'i').test(text))
+  return names.some((name) => new RegExp(`(^|\\s)@${triggerPattern(name)}(?=$|[\\s.,!?;:])`, 'i').test(text))
 }
 
 function hasOwnMention(message, owners) {
@@ -79,7 +85,7 @@ function hasOwnMention(message, owners) {
 function stripTrigger(text, owners, names) {
   let out = String(text || '')
   for (const name of names) {
-    out = out.replace(new RegExp(`(^|\\s)@${escapeRegex(name)}(?=$|[\\s.,!?;:])`, 'gi'), '$1')
+    out = out.replace(new RegExp(`(^|\\s)@${triggerPattern(name)}(?=$|[\\s.,!?;:])`, 'gi'), '$1')
   }
   for (const owner of owners) {
     const number = owner.split('@')[0].split(':')[0]

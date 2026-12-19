@@ -30,13 +30,14 @@ export function clipWindow(sourceDuration, options = {}) {
 // Muchos videos repiten el mismo tramo una y otra vez (sobre todo los que salen
 // de TikTok/YouTube). En el sticker sobra con un ciclo: WhatsApp lo repite solo.
 // Si el analisis falla, se mantiene el comportamiento anterior (video completo).
-export async function detectLoop(inputPath, clip) {
+export async function detectLoop(inputPath, clip, { searchLoop = true } = {}) {
   if (config.soundSticker?.loopTrim === false) return { loop: null, almostStatic: false }
 
   try {
     const result = await analyzeVideoLoop(inputPath, {
       start: clip.start,
       duration: clip.duration,
+      searchLoop,
     })
 
     // El detector avisa cuando el video no se mueve: no hay bucle que buscar,

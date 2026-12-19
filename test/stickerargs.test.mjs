@@ -18,6 +18,15 @@ test('parseStickerArgs: -c con rango explicito llega hasta el fin pedido', () =>
   })
 })
 
+test('parseStickerArgs: "0:00 0:21" es de 0 a 21, no un rango 0-0', () => {
+  assert.deepEqual(parseStickerArgs('0:00 0:21'), {
+    argsText: '',
+    prioritizeDuration: false,
+    start: 0,
+    end: 21,
+  })
+})
+
 test('parseStickerArgs: sin -c el rango sigue siendo el mismo', () => {
   assert.deepEqual(parseStickerArgs('15 119'), {
     argsText: '',

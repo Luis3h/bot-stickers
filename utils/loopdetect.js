@@ -579,7 +579,7 @@ async function extractFrames(inputPath, { start = 0, duration = 0, fps }) {
 
 // Analiza el video y devuelve el bucle detectado (o null). Cualquier error se
 // propaga para que el llamador decida: el recorte de bucle siempre es opcional.
-export async function analyzeVideoLoop(inputPath, { start = 0, duration = 0 } = {}) {
+export async function analyzeVideoLoop(inputPath, { start = 0, duration = 0, searchLoop = true } = {}) {
   if (!(duration >= MIN_ANALYZE_SECONDS)) return null
   if (duration > MAX_ANALYZE_SECONDS) return null
 
@@ -597,6 +597,10 @@ export async function analyzeVideoLoop(inputPath, { start = 0, duration = 0 } = 
     console.log('[SS] video casi estatico: no busco bucle')
     return { almostStatic: true }
   }
+
+  // El llamador puede pedir solo la deteccion de "casi estatico" (por ejemplo,
+  // en un rango explicito donde no conviene acortar el video al sub-ciclo).
+  if (!searchLoop) return null
 
   // Primero el bucle global (video entero periodico). Si falla, se buscan
   // sub-clips repetidos: el cuerpo puede reciclar su ciclo aunque la boca o el
